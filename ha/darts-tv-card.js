@@ -1,5 +1,5 @@
 // Darts TV Card – Vollbild-Darts-Seite für Home Assistant (HomeDarts), bedienbar mit der Fire-TV-Fernbedienung.
-const DTV_VERSION = "1.2.0";
+const DTV_VERSION = "1.3.0";
 const DTV_W = 1920, DTV_H = 1080;
 const E = {
   game: "select.autodarts_board_ubungsspiel",
@@ -96,6 +96,13 @@ class DartsTvCard extends HTMLElement {
     this._hass = h;
     const ids = [E.game, E.score, E.checkout, E.profiles, E.status, E.ring];
     const sig = ids.map((i) => { const s = h.states[i]; return s ? s.last_updated + s.state : ""; }).join("|");
+    const ds = (h.states[E.status] || {}).state;
+    const tk = ds === "takeout" || ds === "takeout_in_progress";
+    if (tk && !this._tkSince) {
+      this._tkSince = Date.now();
+      clearTimeout(this._tkTimer);
+      this._tkTimer = setTimeout(() => this._render(), 6500);
+    } else if (!tk && this._tkSince) { this._tkSince = 0; clearTimeout(this._tkTimer); }
     if (sig !== this._sig) { this._sig = sig; this._sounds(); this._render(); }
   }
 
@@ -254,6 +261,8 @@ class DartsTvCard extends HTMLElement {
         <div class="lcol">
           <section class="card"><div class="vhead"><h2>Aufnahme von ${esc(names[cur - 1] || "")}</h2><span class="muted">bisher <b class="big">${vsum}</b></span></div><div class="darts">${dartsHtml}</div></section>
           ${banner}
+          ${this._tkSince && Date.now() - this._tkSince > 6000 && !win
+            ? `<button class="btn takeout" data-nav="takeout" data-act="takeout">✓ Pfeile gezogen – weiter</button>` : ""}
           <div class="ctrl bottom">
             <button class="btn" data-nav="undo" data-act="undo">↶ Aufnahme zurück</button>
             <button class="btn" data-nav="menu" data-act="menu">☰ Menü</button>
@@ -329,6 +338,9 @@ class DartsTvCard extends HTMLElement {
   _restoreFocus() {
     const root = this.shadowRoot;
     let el = this._focusId && root.querySelector(`[data-nav="${this._focusId}"]`);
+    const tk = !this._menu && root.querySelector('[data-nav="takeout"]');
+    if (tk && !this._takeoutShown) { el = tk; }
+    this._takeoutShown = !!tk;
     if (!el) el = root.querySelector(this._menu ? '.overlay [data-nav]' : '[data-nav="start"], [data-nav="next"], [data-nav="newm"]') || root.querySelector("[data-nav]");
     if (el) { el.focus({ preventScroll: true }); this._focusId = el.dataset.nav; }
   }
@@ -348,6 +360,17 @@ class DartsTvCard extends HTMLElement {
     if (act === "mute") { this._setup.mute = !this._setup.mute; this._focusId = "snd"; if (!this._setup.mute) this._snd.next(); }
     if (act === "ring") { this._call("switch", "toggle", { entity_id: E.ring }); return; }
     if (act === "start") { await this._start(); return; }
+    if (act === "takeout") {
+      const before = (this._st(E.score) || {}).attributes || {};
+      const p0 = before.player, v0 = (before.visit || []).length;
+      this._focusId = "next";
+      await this._call("button", "press", { entity_id: E.reset });
+      setTimeout(() => {
+        const a = (this._st(E.score) || {}).attributes || {};
+        if (a.player === p0 && (a.visit || []).length === v0 && v0 >= 3 && !(a.won || a.winner)) this._call("homedarts", "next_player");
+      }, 2000);
+      return;
+    }
     if (act === "next") { this._call("homedarts", "next_player"); return; }
     if (act === "undo") { this._call("homedarts", "undo_visit"); return; }
     if (act === "menu") { this._menu = true; this._focusId = "mx4"; }
@@ -461,6 +484,7 @@ button,.srow,input{font-family:inherit;outline:none}
 .btn.small{height:56px;font-size:20px}.btn.icon{width:64px;padding:0;font-size:22px}
 .btn.primary{background:#5AA9E6;border-color:#5AA9E6;color:#0D1620;font-weight:700}
 .btn.danger{background:#5A1F22;border-color:#8A2E33}
+.btn.takeout{width:100%;height:84px;background:#4CC38A;border-color:#4CC38A;color:#0D1A12;font-size:28px;font-weight:800}
 .btn.dashed{width:100%;background:transparent;border:2px dashed #3A4452}
 .btn.start{margin-top:auto;height:92px;background:#F2A341;border:none;color:#11151B;font-size:30px;font-weight:800}
 .grid{display:grid;grid-template-columns:5fr 7fr;gap:32px;flex:1;min-height:0}
