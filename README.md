@@ -25,4 +25,4 @@ Die App lädt die Seite außerdem von selbst neu, wenn sie länger als 30 Sekund
 
 ## Start und Anmeldung
 
-Beim ersten Start sucht die App Home Assistant selbst im Heimnetz (Zeroconf). Ändert sich die IP-Adresse, sucht sie beim nächsten Start neu. Bei der Anmeldung „Angemeldet bleiben“ anhaken, dann bleibt die App eingeloggt. Ab Build 7 ist die App immer mit demselben Schlüssel signiert, Updates lassen sich deshalb einfach drüberinstallieren.
+Beim ersten Start sucht die App Home Assistant selbst im Heimnetz (Zeroconf). Ändert sich die IP-Adresse, sucht sie beim nächsten Start neu. Bei der Anmeldung „Angemeldet bleiben“ anhaken, dann bleibt die App eingeloggt. Ab Build 10 ist die App immer mit demselben Schlüssel signiert, Updates lassen sich deshalb einfach drüberinstallieren.
