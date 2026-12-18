@@ -118,7 +118,7 @@ class MainActivity : Activity() {
     }
 
     private fun showAddressDialog(problem: String?) {
-        val current = prefs.getString("url", null) ?: "http://192.168.2.X:8123/darts-tv/0"
+        val current = prefs.getString("url", null) ?: "http://192.168.2.X:8123/darts-tv/spiel"
         val pad = (24 * resources.displayMetrics.density).toInt()
         val box = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -126,7 +126,7 @@ class MainActivity : Activity() {
         }
         val info = TextView(this).apply {
             text = (problem?.let { "$it\n\n" } ?: "") +
-                "Adresse der Darts-Seite in Home Assistant, zum Beispiel http://192.168.2.10:8123/darts-tv/0"
+                "Adresse der Darts-Seite in Home Assistant, zum Beispiel http://192.168.2.10:8123/darts-tv/spiel"
         }
         val input = EditText(this).apply {
             setText(current)
