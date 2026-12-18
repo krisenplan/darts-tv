@@ -1,5 +1,5 @@
 // Darts TV Card – Vollbild-Darts-Seite für Home Assistant (HomeDarts), bedienbar mit der Fire-TV-Fernbedienung.
-const DTV_VERSION = "1.0.0";
+const DTV_VERSION = "1.1.0";
 const DTV_W = 1920, DTV_H = 1080;
 const E = {
   game: "select.autodarts_board_ubungsspiel",
@@ -27,6 +27,46 @@ const STATUS_TXT = { throw: "Wirf!", takeout: "Pfeile ziehen", takeout_in_progre
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const fmt = (n, d = 1) => (n == null || isNaN(n) ? "–" : Number(n).toFixed(d).replace(".", ","));
 
+// ---------- Töne (Web Audio, keine Dateien nötig) ----------
+class DtvSound {
+  constructor() { this.ctx = null; }
+  _c() {
+    if (!this.ctx) { const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return null; this.ctx = new AC(); }
+    if (this.ctx.state === "suspended") this.ctx.resume().catch(() => {});
+    return this.ctx;
+  }
+  unlock() { this._c(); }
+  tone(freq, t0, dur, type = "sine", vol = 0.25, slide = 0) {
+    const c = this._c(); if (!c) return;
+    const o = c.createOscillator(), g = c.createGain(), t = c.currentTime + t0;
+    o.type = type; o.frequency.setValueAtTime(freq, t);
+    if (slide) o.frequency.exponentialRampToValueAtTime(Math.max(30, freq + slide), t + dur);
+    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + 0.012); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    o.connect(g).connect(c.destination); o.start(t); o.stop(t + dur + 0.05);
+  }
+  thud(t0 = 0, vol = 0.5) {
+    const c = this._c(); if (!c) return;
+    const n = Math.floor(c.sampleRate * 0.09), b = c.createBuffer(1, n, c.sampleRate), d = b.getChannelData(0);
+    for (let i = 0; i < n; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / n, 3);
+    const src = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain(), t = c.currentTime + t0;
+    src.buffer = b; f.type = "lowpass"; f.frequency.value = 1400; g.gain.value = vol;
+    src.connect(f).connect(g).connect(c.destination); src.start(t);
+    this.tone(140, t0, 0.12, "sine", vol * 0.6, -60);
+  }
+  hit() { this.thud(); }
+  miss() { this.tone(220, 0, 0.35, "sawtooth", 0.08, -120); this.tone(165, 0.05, 0.35, "sawtooth", 0.06, -90); }
+  double() { this.thud(); this.tone(660, 0.06, 0.16, "triangle", 0.22); this.tone(880, 0.2, 0.22, "triangle", 0.22); }
+  triple() { this.thud(); [660, 880, 1175].forEach((f, i) => this.tone(f, 0.06 + i * 0.12, 0.2, "triangle", 0.24)); }
+  bull() { this.thud(); [784, 988, 1175, 1568].forEach((f, i) => this.tone(f, 0.05 + i * 0.09, 0.22, "square", 0.08)); }
+  next() { this.tone(988, 0, 0.18, "sine", 0.2); this.tone(740, 0.16, 0.28, "sine", 0.2); }
+  bust() { this.tone(300, 0, 0.25, "square", 0.08, -80); this.tone(200, 0.25, 0.45, "square", 0.08, -80); }
+  win() {
+    const seq = [[523, 0], [659, 0.14], [784, 0.28], [1047, 0.42], [784, 0.62], [1047, 0.76]];
+    seq.forEach(([f, t]) => { this.tone(f, t, 0.3, "triangle", 0.25); this.tone(f / 2, t, 0.3, "sine", 0.12); });
+    this.tone(1319, 0.95, 0.9, "triangle", 0.25);
+  }
+}
+
 class DartsTvCard extends HTMLElement {
   constructor() {
     super();
@@ -37,6 +77,8 @@ class DartsTvCard extends HTMLElement {
     this._editing = null;
     this._busy = false;
     this._setup = this._loadSetup();
+    this._snd = new DtvSound();
+    this._prev = null;
     this._onKey = this._onKey.bind(this);
     this._onResize = () => this._scale();
   }
@@ -54,14 +96,35 @@ class DartsTvCard extends HTMLElement {
     this._hass = h;
     const ids = [E.game, E.score, E.checkout, E.profiles, E.status, E.ring];
     const sig = ids.map((i) => { const s = h.states[i]; return s ? s.last_updated + s.state : ""; }).join("|");
-    if (sig !== this._sig) { this._sig = sig; this._render(); }
+    if (sig !== this._sig) { this._sig = sig; this._sounds(); this._render(); }
+  }
+
+  // ---------- Töne bei Ereignissen ----------
+  _sounds() {
+    const game = (this._st(E.game) || {}).state || "off";
+    const a = (this._st(E.score) || {}).attributes || {};
+    const now = { game, player: a.player, visit: (a.visit || []).slice(), win: !!(a.won || a.winner), bust: !!a.bust, round: a.round };
+    const prev = this._prev;
+    this._prev = now;
+    if (!prev || game === "off" || prev.game !== game || this._setup.mute) return;
+    if (now.win && !prev.win) { this._snd.win(); return; }
+    if (now.bust && !prev.bust) { this._snd.bust(); return; }
+    if (now.player !== prev.player) { this._snd.next(); return; }
+    if (now.visit.length > prev.visit.length) {
+      const d = String(now.visit[now.visit.length - 1] || "").toUpperCase();
+      if (!d || d === "MISS" || d === "M" || d === "0" || d === "S0") this._snd.miss();
+      else if (/^(BULL|DB|D25|50)$/.test(d)) this._snd.bull();
+      else if (d.startsWith("T")) this._snd.triple();
+      else if (d.startsWith("D")) this._snd.double();
+      else this._snd.hit();
+    }
   }
 
   // ---------- Einstellungen merken ----------
   _loadSetup() {
     let s = null;
     try { s = JSON.parse(localStorage.getItem("darts-tv-setup") || "null"); } catch (e) { s = null; }
-    return Object.assign({ players: ["Kris"], mode: "501", legs: 3, sets: 1, in: "straight", out: "double", bull: "25_50", rounds: 0, bot: 0, bullOff: false }, s || {});
+    return Object.assign({ mute: false, players: ["Kris"], mode: "501", legs: 3, sets: 1, in: "straight", out: "double", bull: "25_50", rounds: 0, bot: 0, bullOff: false }, s || {});
   }
   _saveSetup() { try { localStorage.setItem("darts-tv-setup", JSON.stringify(this._setup)); } catch (e) { /* egal */ } }
 
@@ -98,6 +161,7 @@ class DartsTvCard extends HTMLElement {
     const ring = (this._st(E.ring) || {}).state === "on";
     return `<div class="head"><div class="title"><svg width="48" height="48" viewBox="0 0 36 36" aria-hidden="true"><circle cx="18" cy="18" r="16" fill="none" stroke="#F2A341" stroke-width="2.5"/><circle cx="18" cy="18" r="9" fill="none" stroke="#5AA9E6" stroke-width="2.5"/><circle cx="18" cy="18" r="2.5" fill="#F2A341"/></svg><h1>${esc(title)}</h1>${sub ? `<span class="sub">${esc(sub)}</span>` : ""}</div>
       <div class="hright"><span class="pill"><i style="background:${ok ? "#4CC38A" : stS === "error" ? "#F27474" : "#E6A23C"}"></i>${esc(STATUS_TXT[stS] || stS || "–")}</span>
+      <button class="btn small" data-nav="snd" data-act="mute">${this._setup.mute ? "Ton an" : "Ton aus"}</button>
       <button class="btn small" data-nav="ring" data-act="ring">LED-Ring ${ring ? "aus" : "an"}</button></div></div>`;
   }
 
@@ -167,10 +231,19 @@ class DartsTvCard extends HTMLElement {
     const vsum = visit.reduce((t, d) => t + this._pts(d), 0);
     const coSt = (this._st(E.checkout) || {}).state;
     const co = a.checkout || (coSt && !["unknown", "unavailable", ""].includes(coSt) ? coSt : null);
-    const winnerIdx = a.winner ? scores.findIndex((p) => p.player === a.winner) : -1;
-    const win = a.won || winnerIdx >= 0;
+    const w = a.winner;
+    let winnerIdx = -1;
+    if (w != null && w !== "") {
+      if (typeof w === "object") winnerIdx = scores.findIndex((p) => p.player === w.player || (w.name && p.name === w.name));
+      else if (/^\d+$/.test(String(w))) winnerIdx = scores.findIndex((p) => p.player === Number(w));
+      else winnerIdx = scores.findIndex((p, i) => p.name === w || names[i] === w);
+    }
+    if (winnerIdx < 0 && (a.won || w)) winnerIdx = scores.findIndex((p) => Number(p.remaining) === 0);
+    if (winnerIdx < 0 && a.won) winnerIdx = cur - 1;
+    const win = !!(a.won || w);
+    const winName = winnerIdx >= 0 ? names[winnerIdx] : (typeof w === "string" && !/^\d+$/.test(w) ? w : "Spieler " + (w || cur));
     const banner = win
-      ? `<section class="card win"><h2>🏆 ${esc(winnerIdx >= 0 ? names[winnerIdx] : "Sieg")} gewinnt!</h2>
+      ? `<section class="card win"><h2>🏆 ${esc(winName)} gewinnt!</h2>
           <div class="ctrl"><button class="btn primary" data-nav="newm" data-act="newmatch">Revanche</button><button class="btn" data-nav="setup" data-act="end">Zur Einrichtung</button></div></section>`
       : `${a.bust ? `<section class="card bust">Überworfen!</section>` : ""}
          ${x01 && co ? `<section class="card co"><span>Checkout für ${esc(scores[cur - 1] ? scores[cur - 1].remaining : "")}</span><b>${esc(Array.isArray(co) ? co.join(" · ") : co)}</b></section>` : ""}`;
@@ -221,7 +294,12 @@ class DartsTvCard extends HTMLElement {
       else if (/^(25|S25|SB|OB)$/.test(d)) { r = 4.5; a = k * 2; }
       else return "";
       const x = (r * Math.sin(a)).toFixed(1), y = (-r * Math.cos(a)).toFixed(1);
-      return `<circle cx="${x}" cy="${y}" r="6" fill="#F2A341" opacity=".35"/><circle cx="${x}" cy="${y}" r="3" fill="#F2A341" stroke="#11151B" stroke-width=".8"/>`;
+      return `<g transform="translate(${x} ${y}) scale(1.5)" class="dartpin"><circle r="2.2" fill="#11151B" opacity=".5"/>
+        <path d="M0 0 L5 -5" stroke="#D9DEE5" stroke-width="1.1" stroke-linecap="round"/>
+        <path d="M4.2 -4.2 L11.5 -11.5" stroke="#3A3F47" stroke-width="2.8" stroke-linecap="round"/>
+        <path d="M4.2 -4.2 L11.5 -11.5" stroke="#9AA3AE" stroke-width="1" stroke-dasharray="1 1.2"/>
+        <path d="M11.5 -11.5 L15.5 -15.5" stroke="#E8ECF1" stroke-width="0.9"/>
+        <path d="M15 -15 L23.5 -17 L21 -21 L17 -23.5 Z" fill="${["#F2A341", "#5AA9E6", "#4CC38A"][k % 3]}" stroke="#11151B" stroke-width=".7"/></g>`;
     }).join("");
     return `<svg viewBox="-115 -115 230 230" width="560" height="560" role="img" aria-label="Live-Scheibe"><circle r="112" fill="#0B0E12"/>${segs}<circle r="6.4" fill="#2E9A4A"/><circle r="2.6" fill="#C8322A"/>${nums}${hits}</svg>`;
   }
@@ -256,6 +334,7 @@ class DartsTvCard extends HTMLElement {
   _call(domain, service, data) { return this._hass.callService(domain, service, data || {}).catch((e) => console.warn("darts-tv", e)); }
 
   async _act(el) {
+    this._snd.unlock();
     const s = this._setup;
     const act = el.dataset.act;
     const i = Number(el.dataset.i);
@@ -264,6 +343,7 @@ class DartsTvCard extends HTMLElement {
     if (act === "del") { s.players.splice(i, 1); if (!s.players.length) s.players.push("Spieler 1"); this._focusId = s.players.length > i ? "pd" + i : "addp"; }
     if (act === "addp" && s.players.length < 8) { s.players.push(el.dataset.name || "Spieler " + (s.players.length + 1)); this._focusId = el.dataset.name ? "addp" : "pn" + (s.players.length - 1); }
     if (act === "mode") { s.mode = el.dataset.v; this._focusId = "m_" + s.mode; }
+    if (act === "mute") { this._setup.mute = !this._setup.mute; this._focusId = "snd"; if (!this._setup.mute) this._snd.next(); }
     if (act === "ring") { this._call("switch", "toggle", { entity_id: E.ring }); return; }
     if (act === "start") { await this._start(); return; }
     if (act === "next") { this._call("homedarts", "next_player"); return; }
@@ -311,6 +391,7 @@ class DartsTvCard extends HTMLElement {
 
   _onKey(ev) {
     if (!this.isConnected || !this._hass) return;
+    this._snd.unlock();
     if (this._editing !== null) return;
     const k = ev.key;
     const root = this.shadowRoot;
@@ -398,9 +479,9 @@ button,.srow,input{font-family:inherit;outline:none}
 .pgrid{display:grid;gap:20px}
 .pcard{background:#171C23;border:3px solid #242B35;border-radius:26px;padding:20px 26px;display:flex;flex-direction:column;gap:6px}
 .pcard.act{background:#1F2630;border-color:#F2A341}
-.ptop{display:flex;justify-content:space-between;align-items:center;font-size:26px;font-weight:600}.ptop i{width:16px;height:16px;border-radius:50%;display:inline-block;margin-right:12px}
+.ptop{display:flex;justify-content:space-between;align-items:center;font-size:42px;font-weight:700}.ptop .muted{font-size:24px;font-weight:500}.ptop i{width:22px;height:22px;border-radius:50%;display:inline-block;margin-right:16px;vertical-align:middle}
 .rest{font-size:112px;font-weight:800;line-height:1;color:#B9C2CE}.pcard.act .rest{color:#fff}
-.pgrid.two .rest{font-size:72px}.pgrid.two .pcard{padding:14px 22px}
+.pgrid.two .rest{font-size:72px}.pgrid.two .ptop{font-size:32px}.pgrid.two .pcard{padding:14px 22px}
 .lower{display:grid;grid-template-columns:7fr 5fr;gap:28px;flex:1;min-height:0}
 .lcol{display:flex;flex-direction:column;gap:20px;min-height:0}
 .vhead{display:flex;justify-content:space-between;align-items:baseline}.big{font-size:40px;color:#E8ECF1}
