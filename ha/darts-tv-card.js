@@ -1,5 +1,5 @@
 // Darts TV Card – Vollbild-Darts-Seite für Home Assistant (HomeDarts), bedienbar mit der Fire-TV-Fernbedienung.
-const DTV_VERSION = "1.3.0";
+const DTV_VERSION = "1.4.0";
 const DTV_W = 1920, DTV_H = 1080;
 const E = {
   game: "select.autodarts_board_ubungsspiel",
@@ -229,7 +229,7 @@ class DartsTvCard extends HTMLElement {
       return `<div class="pcard${act ? " act" : ""}">
         <div class="ptop"><span><i style="background:${COLORS[i % 8]}"></i>${esc(names[i])}</span><span class="muted">Legs ${p.legs ?? 0}${a.sets_to_win > 1 ? " · Sätze " + (p.sets ?? 0) : ""}</span></div>
         <div class="rest">${esc(p.remaining ?? p.score ?? "–")}</div>
-        <div class="muted">Ø ${fmt(p.average)}</div></div>`;
+        <div class="pstats"><span>Ø ${fmt(p.average)}</span><span><b>${this._dartCount(p, a, cur)}</b> Darts</span></div></div>`;
     }).join("");
     const visit = a.visit || [];
     const dartsHtml = [0, 1, 2].map((i) => {
@@ -278,6 +278,13 @@ class DartsTvCard extends HTMLElement {
       <button class="btn" data-nav="mx2" data-act="newmatch">Neues Match, gleiche Einstellungen</button>
       <button class="btn danger" data-nav="mx3" data-act="end">Spiel beenden</button>
       <button class="btn primary" data-nav="mx4" data-act="closemenu">Zurück zum Spiel</button></div></div>`;
+  }
+  _dartCount(p, a, cur) {
+    const start = Number(p.start ?? a.start), rem = Number(p.remaining), avg = Number(p.average);
+    if (avg > 0 && !isNaN(start) && !isNaN(rem)) return Math.round((3 * (start - rem)) / avg);
+    const round = Number(a.round) || 1;
+    if (p.player === cur) return (round - 1) * 3 + (a.visit || []).length;
+    return (p.player < cur ? round : round - 1) * 3;
   }
   _pts(d) {
     const m = /^([SDT])(\d+)$/.exec(d || "");
@@ -504,6 +511,8 @@ button,.srow,input{font-family:inherit;outline:none}
 .val{display:flex;align-items:center;gap:16px}.val b{color:#7F8A98;font-size:28px}.val em{font-style:normal;font-weight:700;color:#E8ECF1;min-width:120px;text-align:center}
 .pgrid{display:grid;gap:20px}
 .pcard{background:#171C23;border:3px solid #242B35;border-radius:26px;padding:20px 26px;display:flex;flex-direction:column;gap:6px}
+.pstats{display:flex;gap:28px;font-size:26px;color:#9AA5B3}.pstats b{color:#E8ECF1;font-size:30px}
+.pgrid.two .pstats{font-size:20px}.pgrid.two .pstats b{font-size:22px}
 .pcard.act{background:#1F2630;border-color:#F2A341}
 .ptop{display:flex;justify-content:space-between;align-items:center;font-size:42px;font-weight:700}.ptop .muted{font-size:24px;font-weight:500}.ptop i{width:22px;height:22px;border-radius:50%;display:inline-block;margin-right:16px;vertical-align:middle}
 .rest{font-size:112px;font-weight:800;line-height:1;color:#B9C2CE}.pcard.act .rest{color:#fff}
