@@ -1,5 +1,5 @@
 // Darts TV Card – Vollbild-Darts-Seite für Home Assistant (HomeDarts), bedienbar mit der Fire-TV-Fernbedienung.
-const DTV_VERSION = "1.5.0";
+const DTV_VERSION = "1.6.0";
 const DTV_W = 1920, DTV_H = 1080;
 const E = {
   game: "select.autodarts_board_ubungsspiel",
@@ -257,7 +257,10 @@ class DartsTvCard extends HTMLElement {
       const legDarts = last && last.darts ? last.darts : this._dartCount(wp, a, cur);
       const sp = ((a.summary || {}).players || []).find((x) => x.player === wp.player);
       const multi = (a.legs_to_win || 1) > 1 || (a.sets_to_win || 1) > 1;
-      winInfo = `Letztes Leg in <b>${legDarts}</b> Darts${last && last.average ? ` · Ø ${fmt(last.average)}` : ""}${multi && sp && sp.darts ? ` · ganzes Match <b>${sp.darts}</b> Darts` : ""}`;
+      const sumPl = (a.summary || {}).players || [];
+      const legsPlayed = (sumPl.length ? sumPl : scores).reduce((t, x) => t + (Number(x.legs) || 0), 0);
+      const perLeg = multi && sp && sp.darts && legsPlayed > 0 ? Math.round(sp.darts / legsPlayed) : null;
+      winInfo = `Letztes Leg in <b>${legDarts}</b> Darts${last && last.average ? ` · Ø ${fmt(last.average)}` : ""}${perLeg ? ` · im Schnitt <b>${perLeg}</b> Darts pro Leg` : ""}`;
     }
     const winName = winnerIdx >= 0 ? names[winnerIdx] : (typeof w === "string" && !/^\d+$/.test(w) ? w : "Spieler " + (w || cur));
     const banner = win
