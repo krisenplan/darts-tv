@@ -1,5 +1,5 @@
 // Darts TV Card – Vollbild-Darts-Seite für Home Assistant (HomeDarts), bedienbar mit der Fire-TV-Fernbedienung.
-const DTV_VERSION = "1.1.0";
+const DTV_VERSION = "1.2.0";
 const DTV_W = 1920, DTV_H = 1080;
 const E = {
   game: "select.autodarts_board_ubungsspiel",
@@ -161,6 +161,7 @@ class DartsTvCard extends HTMLElement {
     const ring = (this._st(E.ring) || {}).state === "on";
     return `<div class="head"><div class="title"><svg width="48" height="48" viewBox="0 0 36 36" aria-hidden="true"><circle cx="18" cy="18" r="16" fill="none" stroke="#F2A341" stroke-width="2.5"/><circle cx="18" cy="18" r="9" fill="none" stroke="#5AA9E6" stroke-width="2.5"/><circle cx="18" cy="18" r="2.5" fill="#F2A341"/></svg><h1>${esc(title)}</h1>${sub ? `<span class="sub">${esc(sub)}</span>` : ""}</div>
       <div class="hright"><span class="pill"><i style="background:${ok ? "#4CC38A" : stS === "error" ? "#F27474" : "#E6A23C"}"></i>${esc(STATUS_TXT[stS] || stS || "–")}</span>
+      <button class="btn small" data-nav="reload" data-act="reload" aria-label="Seite neu laden">↻ Neu laden</button>
       <button class="btn small" data-nav="snd" data-act="mute">${this._setup.mute ? "Ton an" : "Ton aus"}</button>
       <button class="btn small" data-nav="ring" data-act="ring">LED-Ring ${ring ? "aus" : "an"}</button></div></div>`;
   }
@@ -343,6 +344,7 @@ class DartsTvCard extends HTMLElement {
     if (act === "del") { s.players.splice(i, 1); if (!s.players.length) s.players.push("Spieler 1"); this._focusId = s.players.length > i ? "pd" + i : "addp"; }
     if (act === "addp" && s.players.length < 8) { s.players.push(el.dataset.name || "Spieler " + (s.players.length + 1)); this._focusId = el.dataset.name ? "addp" : "pn" + (s.players.length - 1); }
     if (act === "mode") { s.mode = el.dataset.v; this._focusId = "m_" + s.mode; }
+    if (act === "reload") { window.location.reload(); return; }
     if (act === "mute") { this._setup.mute = !this._setup.mute; this._focusId = "snd"; if (!this._setup.mute) this._snd.next(); }
     if (act === "ring") { this._call("switch", "toggle", { entity_id: E.ring }); return; }
     if (act === "start") { await this._start(); return; }

@@ -18,3 +18,6 @@ Vollbild-Darts für den Fire TV: zeigt die Darts-Seite aus Home Assistant (HomeD
 | Zurück | – | Aufnahme zurücknehmen / Menü schließen |
 | Menü | – | Spielmenü (Erkennung zurücksetzen, neues Match, Spiel beenden) |
 | Menü lange drücken | Adresse von Home Assistant ändern | |
+| Zurückspulen ⏪ | Seite neu laden | Seite neu laden |
+
+Die App lädt die Seite außerdem von selbst neu, wenn sie länger als 30 Sekunden im Hintergrund war. Auf der Seite gibt es oben rechts den Knopf „↻ Neu laden“.

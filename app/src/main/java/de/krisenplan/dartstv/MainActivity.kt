@@ -26,11 +26,13 @@ import android.widget.TextView
  * Zurück      -> "Escape" (Aufnahme zurück / Menü schließen)
  * Play/Pause  -> "MediaPlayPause" (nächster Spieler)
  * Menü        -> "ContextMenu" (Spielmenü), lange drücken -> Adresse ändern
+ * Zurückspulen -> Seite neu laden; nach mehr als 30 s im Hintergrund lädt die App beim Öffnen von selbst neu
  */
 class MainActivity : Activity() {
 
     private lateinit var web: WebView
     private var menuLongFired = false
+    private var pausedAt = 0L
     private val prefs by lazy { getSharedPreferences("dartstv", Context.MODE_PRIVATE) }
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -61,10 +63,24 @@ class MainActivity : Activity() {
         if (url.isNullOrBlank()) showAddressDialog(null) else web.loadUrl(url)
     }
 
+    override fun onPause() {
+        super.onPause()
+        pausedAt = System.currentTimeMillis()
+    }
+
     override fun onResume() {
         super.onResume()
         hideSystemBars()
         web.requestFocus()
+        if (pausedAt > 0 && System.currentTimeMillis() - pausedAt > 30_000 && !prefs.getString("url", null).isNullOrBlank()) {
+            reloadPage()
+        }
+        pausedAt = 0L
+    }
+
+    private fun reloadPage() {
+        web.clearCache(false)
+        web.reload()
     }
 
     @Suppress("DEPRECATION")
@@ -104,6 +120,9 @@ class MainActivity : Activity() {
         when (code) {
             KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, KeyEvent.KEYCODE_MEDIA_PLAY, KeyEvent.KEYCODE_MEDIA_PAUSE -> {
                 if (onDartsPage()) { sendKey("MediaPlayPause"); return true }
+            }
+            KeyEvent.KEYCODE_MEDIA_REWIND -> {
+                reloadPage(); return true
             }
             KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> {
                 if (onDartsPage()) { sendKey("MediaPlayPause"); return true }
