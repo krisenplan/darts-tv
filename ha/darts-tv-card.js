@@ -1,5 +1,5 @@
 // Darts TV Card – Vollbild-Darts-Seite für Home Assistant (HomeDarts), bedienbar mit der Fire-TV-Fernbedienung.
-const DTV_VERSION = "1.4.0";
+const DTV_VERSION = "1.5.0";
 const DTV_W = 1920, DTV_H = 1080;
 const E = {
   game: "select.autodarts_board_ubungsspiel",
@@ -249,9 +249,19 @@ class DartsTvCard extends HTMLElement {
     if (winnerIdx < 0 && (a.won || w)) winnerIdx = scores.findIndex((p) => Number(p.remaining) === 0);
     if (winnerIdx < 0 && a.won) winnerIdx = cur - 1;
     const win = !!(a.won || w);
+    let winInfo = "";
+    if (win && winnerIdx >= 0) {
+      const wp = scores[winnerIdx];
+      const legs = (a.legs || []).filter((l) => l.player === wp.player || (l.name && l.name === names[winnerIdx]));
+      const last = legs.sort((x, y) => String(y.ended || "").localeCompare(String(x.ended || "")))[0];
+      const legDarts = last && last.darts ? last.darts : this._dartCount(wp, a, cur);
+      const sp = ((a.summary || {}).players || []).find((x) => x.player === wp.player);
+      const multi = (a.legs_to_win || 1) > 1 || (a.sets_to_win || 1) > 1;
+      winInfo = `Letztes Leg in <b>${legDarts}</b> Darts${last && last.average ? ` · Ø ${fmt(last.average)}` : ""}${multi && sp && sp.darts ? ` · ganzes Match <b>${sp.darts}</b> Darts` : ""}`;
+    }
     const winName = winnerIdx >= 0 ? names[winnerIdx] : (typeof w === "string" && !/^\d+$/.test(w) ? w : "Spieler " + (w || cur));
     const banner = win
-      ? `<section class="card win"><h2>🏆 ${esc(winName)} gewinnt!</h2>
+      ? `<section class="card win"><h2>🏆 ${esc(winName)} gewinnt!</h2>${winInfo ? `<p class="winfo">${winInfo}</p>` : ""}
           <div class="ctrl"><button class="btn primary" data-nav="newm" data-act="newmatch">Revanche</button><button class="btn" data-nav="setup" data-act="end">Zur Einrichtung</button></div></section>`
       : `${a.bust ? `<section class="card bust">Überworfen!</section>` : ""}
          ${x01 && co ? `<section class="card co"><span>Checkout für ${esc(scores[cur - 1] ? scores[cur - 1].remaining : "")}</span><b>${esc(Array.isArray(co) ? co.join(" · ") : co)}</b></section>` : ""}`;
@@ -525,7 +535,8 @@ button,.srow,input{font-family:inherit;outline:none}
 .dart b{font-size:56px;font-weight:800}.dart span{font-size:22px;color:#9AA5B3}.dart.empty{background:#14181E}.dart.empty b{color:#5C6673}
 .co{display:flex;justify-content:space-between;align-items:center;border-color:#F2A341;background:#1F2630;font-size:24px;color:#C9D1DB}.co b{font-size:44px;color:#F2A341;letter-spacing:1px}
 .bust{background:#3A1E22;border-color:#8A2E33;font-size:34px;font-weight:800;text-align:center}
-.win{background:#1F2A22;border-color:#4CC38A}.win h2{font-size:44px}
+.win{background:#1F2A22;border-color:#4CC38A}.win h2{font-size:44px;margin-bottom:6px}
+.winfo{margin:0 0 18px;font-size:28px;color:#C9D1DB}.winfo b{color:#fff;font-size:34px}
 .ctrl{display:flex;gap:16px}.ctrl .btn{flex:1}.ctrl.bottom{margin-top:auto}
 .boardcard{display:flex;align-items:center;justify-content:center}
 .overlay{position:absolute;inset:0;background:rgba(5,7,10,.72);display:flex;align-items:center;justify-content:center;z-index:5}
