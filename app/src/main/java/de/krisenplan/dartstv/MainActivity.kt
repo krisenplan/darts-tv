@@ -36,6 +36,11 @@ import android.widget.TextView
  */
 class MainActivity : Activity() {
 
+    companion object {
+        /** Feste Adresse von Home Assistant im Heimnetz. Ist sie nicht erreichbar, sucht die App selbst. */
+        const val DEFAULT_URL = "http://192.168.2.120:8123/darts-tv/spiel"
+    }
+
     private lateinit var web: WebView
     private var menuLongFired = false
     private var pausedAt = 0L
@@ -85,8 +90,8 @@ class MainActivity : Activity() {
         hideSystemBars()
 
         CookieManager.getInstance().setAcceptCookie(true)
-        val url = prefs.getString("url", null)
-        if (url.isNullOrBlank()) findHomeAssistant(problemIfNotFound = null) else web.loadUrl(url)
+        val url = prefs.getString("url", null)?.takeIf { it.isNotBlank() } ?: DEFAULT_URL
+        web.loadUrl(url)
     }
 
     override fun onDestroy() {
@@ -167,7 +172,7 @@ class MainActivity : Activity() {
         super.onResume()
         hideSystemBars()
         web.requestFocus()
-        if (pausedAt > 0 && System.currentTimeMillis() - pausedAt > 30_000 && !prefs.getString("url", null).isNullOrBlank()) {
+        if (pausedAt > 0 && System.currentTimeMillis() - pausedAt > 30_000) {
             reloadPage()
         }
         pausedAt = 0L
@@ -232,7 +237,7 @@ class MainActivity : Activity() {
     }
 
     private fun showAddressDialog(problem: String?) {
-        val current = prefs.getString("url", null) ?: "http://192.168.2.X:8123/darts-tv/spiel"
+        val current = prefs.getString("url", null) ?: DEFAULT_URL
         val pad = (24 * resources.displayMetrics.density).toInt()
         val box = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
