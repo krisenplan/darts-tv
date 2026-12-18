@@ -1,0 +1,423 @@
+// Darts TV Card – Vollbild-Darts-Seite für Home Assistant (HomeDarts), bedienbar mit der Fire-TV-Fernbedienung.
+const DTV_VERSION = "1.0.0";
+const DTV_W = 1920, DTV_H = 1080;
+const E = {
+  game: "select.autodarts_board_ubungsspiel",
+  score: "sensor.autodarts_board_ubungsspiel_restpunkte",
+  checkout: "sensor.autodarts_board_ubungsspiel_checkout_weg",
+  count: "number.autodarts_board_ubungsspiel_spielerzahl",
+  profiles: "sensor.autodarts_board_spielerprofile",
+  status: "sensor.autodarts_board_erkennungsstatus",
+  ring: "switch.grillplatz_led_ring_dartscheibe",
+  newMatch: "button.autodarts_board_ubungsspiel_neues_match",
+  reset: "button.autodarts_board_erkennung_zurucksetzen",
+};
+const MODES = [
+  ["301", "301", true], ["501", "501", true], ["701", "701", true], ["cricket", "Cricket", false],
+  ["cut_throat", "Cut Throat", false], ["tactics", "Tactics", false], ["shanghai", "Shanghai", false],
+  ["around_the_clock", "Around the Clock", false], ["killer", "Killer", false], ["bermuda", "Bermuda", false],
+  ["halve_it", "Halve It", false], ["golf", "Golf", false], ["count_up", "Count-Up", false],
+];
+const INOUT = [["straight", "Straight"], ["double", "Double"], ["master", "Master"]];
+const BULL = [["25_50", "25 / 50"], ["50_50", "50 / 50"]];
+const COLORS = ["#F2A341", "#5AA9E6", "#4CC38A", "#C792EA", "#F27474", "#E6D85A", "#5AD1C8", "#B0B8C4"];
+const ORDER = [20, 1, 18, 4, 13, 6, 10, 15, 2, 17, 3, 19, 7, 16, 8, 11, 14, 9, 12, 5];
+const STATUS_TXT = { throw: "Wirf!", takeout: "Pfeile ziehen", takeout_in_progress: "Pfeile werden gezogen", starting: "Startet …", stopped: "Erkennung aus", stopping: "Stoppt …", calibrating: "Kalibriert …", error: "Fehler am Board", offline: "Board offline", manual: "Manuelle Eingabe" };
+
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const fmt = (n, d = 1) => (n == null || isNaN(n) ? "–" : Number(n).toFixed(d).replace(".", ","));
+
+class DartsTvCard extends HTMLElement {
+  constructor() {
+    super();
+    this.attachShadow({ mode: "open" });
+    this._focusId = null;
+    this._sig = "";
+    this._menu = false;
+    this._editing = null;
+    this._busy = false;
+    this._setup = this._loadSetup();
+    this._onKey = this._onKey.bind(this);
+    this._onResize = () => this._scale();
+  }
+  setConfig(c) { this._config = c || {}; }
+  getCardSize() { return 12; }
+  connectedCallback() {
+    window.addEventListener("keydown", this._onKey, true);
+    window.addEventListener("resize", this._onResize);
+  }
+  disconnectedCallback() {
+    window.removeEventListener("keydown", this._onKey, true);
+    window.removeEventListener("resize", this._onResize);
+  }
+  set hass(h) {
+    this._hass = h;
+    const ids = [E.game, E.score, E.checkout, E.profiles, E.status, E.ring];
+    const sig = ids.map((i) => { const s = h.states[i]; return s ? s.last_updated + s.state : ""; }).join("|");
+    if (sig !== this._sig) { this._sig = sig; this._render(); }
+  }
+
+  // ---------- Einstellungen merken ----------
+  _loadSetup() {
+    let s = null;
+    try { s = JSON.parse(localStorage.getItem("darts-tv-setup") || "null"); } catch (e) { s = null; }
+    return Object.assign({ players: ["Kris"], mode: "501", legs: 3, sets: 1, in: "straight", out: "double", bull: "25_50", rounds: 0, bot: 0, bullOff: false }, s || {});
+  }
+  _saveSetup() { try { localStorage.setItem("darts-tv-setup", JSON.stringify(this._setup)); } catch (e) { /* egal */ } }
+
+  // ---------- Daten ----------
+  _st(id) { return this._hass && this._hass.states[id]; }
+  _isX01(mode) { return /^\d+$/.test(String(mode)); }
+  _profiles() {
+    const a = (this._st(E.profiles) || {}).attributes || {};
+    return (a.players || []).map((p) => (typeof p === "string" ? p : p.name)).filter(Boolean);
+  }
+
+  // ---------- Darstellung ----------
+  _render() {
+    if (!this._hass) return;
+    const game = (this._st(E.game) || {}).state || "off";
+    const running = game !== "off" && game !== "unavailable" && game !== "unknown";
+    const body = running ? this._board(game) : this._setupView();
+    this.shadowRoot.innerHTML = `<style>${this._css()}</style><div class="wrap"><div class="stage">${body}${this._menu && running ? this._menuView() : ""}</div></div>`;
+    this._wire();
+    this._scale();
+    this._restoreFocus();
+  }
+  _scale() {
+    const st = this.shadowRoot.querySelector(".stage");
+    if (!st) return;
+    const s = Math.min(window.innerWidth / DTV_W, window.innerHeight / DTV_H);
+    st.style.transform = `scale(${s})`;
+    st.style.left = `${(window.innerWidth - DTV_W * s) / 2}px`;
+    st.style.top = `${(window.innerHeight - DTV_H * s) / 2}px`;
+  }
+  _head(title, sub) {
+    const stS = (this._st(E.status) || {}).state;
+    const ok = stS === "throw";
+    const ring = (this._st(E.ring) || {}).state === "on";
+    return `<div class="head"><div class="title"><svg width="48" height="48" viewBox="0 0 36 36" aria-hidden="true"><circle cx="18" cy="18" r="16" fill="none" stroke="#F2A341" stroke-width="2.5"/><circle cx="18" cy="18" r="9" fill="none" stroke="#5AA9E6" stroke-width="2.5"/><circle cx="18" cy="18" r="2.5" fill="#F2A341"/></svg><h1>${esc(title)}</h1>${sub ? `<span class="sub">${esc(sub)}</span>` : ""}</div>
+      <div class="hright"><span class="pill"><i style="background:${ok ? "#4CC38A" : stS === "error" ? "#F27474" : "#E6A23C"}"></i>${esc(STATUS_TXT[stS] || stS || "–")}</span>
+      <button class="btn small" data-nav="ring" data-act="ring">LED-Ring ${ring ? "aus" : "an"}</button></div></div>`;
+  }
+
+  _setupView() {
+    const s = this._setup;
+    const x01 = this._isX01(s.mode);
+    const players = s.players.map((n, i) => `
+      <div class="prow">
+        <span class="nr">${i + 1}</span><span class="dot" style="background:${COLORS[i % 8]}">${esc((n || "?").slice(0, 1).toUpperCase())}</span>
+        ${this._editing === i
+          ? `<input class="pinput" data-nav="pin${i}" data-input="${i}" value="${esc(n)}" maxlength="20" placeholder="Name">`
+          : `<button class="pname" data-nav="pn${i}" data-act="edit" data-i="${i}">${esc(n || "Spieler " + (i + 1))}</button>`}
+        <button class="btn icon" data-nav="pu${i}" data-act="up" data-i="${i}" aria-label="Nach oben">▲</button>
+        <button class="btn icon" data-nav="pd${i}" data-act="del" data-i="${i}" aria-label="Entfernen">✕</button>
+      </div>`).join("");
+    const prof = this._profiles().filter((p) => !s.players.includes(p));
+    const profBtns = prof.slice(0, 6).map((p, i) => `<button class="chip" data-nav="pf${i}" data-act="addp" data-name="${esc(p)}">+ ${esc(p)}</button>`).join("");
+    const modes = MODES.map(([k, l]) => `<button class="chip${s.mode === k ? " on" : ""}" data-nav="m_${k}" data-act="mode" data-v="${k}">${l}</button>`).join("");
+    const lbl = (arr, v) => (arr.find((a) => a[0] === v) || [v, v])[1];
+    const rows = [
+      ["legs", "Legs pro Satz", s.legs, true],
+      ["sets", "Sätze zum Sieg", s.sets, true],
+      ["in", "In", lbl(INOUT, s.in), x01],
+      ["out", "Out", lbl(INOUT, s.out), x01],
+      ["bull", "Bull", lbl(BULL, s.bull), x01],
+      ["rounds", "Runden-Limit", s.rounds ? s.rounds : "aus", x01],
+      ["bot", "Bot", s.bot ? "Ø " + s.bot : "kein Bot", true],
+      ["bullOff", "Ausbullen", s.bullOff ? "an" : "aus", true],
+    ].filter((r) => r[3]).map(([k, l, v]) => `<div class="srow" data-nav="s_${k}" data-adj="${k}" tabindex="0"><span>${l}</span><span class="val"><b>‹</b><em>${esc(v)}</em><b>›</b></span></div>`).join("");
+    const mlabel = (MODES.find((m) => m[0] === s.mode) || [s.mode, s.mode])[1];
+    const sum = `${mlabel}${x01 ? " · " + lbl(INOUT, s.out) + " Out" : ""} · First to ${s.legs} Legs${s.sets > 1 ? " · " + s.sets + " Sätze" : ""}`;
+    return `${this._head("Neues Spiel")}
+      <div class="grid">
+        <section class="card left"><h2>Spieler</h2><p class="hint">OK auf einen Namen: umbenennen. ▲ schiebt nach vorn.</p>
+          <div class="plist">${players}</div>
+          <div class="addrow">${s.players.length < 8 ? `<button class="btn dashed" data-nav="addp" data-act="addp">+ Spieler hinzufügen</button>` : ""}</div>
+          ${profBtns ? `<div class="chips">${profBtns}</div>` : ""}
+        </section>
+        <section class="card right"><h2>Spielmodus</h2><div class="chips">${modes}</div>
+          <h2 style="margin-top:28px">Einstellungen <span class="hint">◀ ▶ ändert den Wert</span></h2><div class="sgrid">${rows}</div>
+          <button class="btn start" data-nav="start" data-act="start">${esc(sum)} – starten</button>
+        </section>
+      </div>`;
+  }
+
+  _board(game) {
+    const a = (this._st(E.score) || {}).attributes || {};
+    const scores = a.scores || [];
+    const cur = a.player || 1;
+    const names = scores.map((p, i) => p.name || this._setup.players[i] || "Spieler " + p.player);
+    const x01 = this._isX01(game);
+    const mlabel = (MODES.find((m) => m[0] === String(game)) || [game, String(game)])[1];
+    const sub = `Runde ${a.round || 1}${a.legs_to_win ? " · First to " + a.legs_to_win + " Legs" : ""}${a.sets_to_win > 1 ? " · " + a.sets_to_win + " Sätze" : ""}`;
+    const two = scores.length > 4;
+    const cards = scores.map((p, i) => {
+      const act = p.player === cur;
+      return `<div class="pcard${act ? " act" : ""}">
+        <div class="ptop"><span><i style="background:${COLORS[i % 8]}"></i>${esc(names[i])}</span><span class="muted">Legs ${p.legs ?? 0}${a.sets_to_win > 1 ? " · Sätze " + (p.sets ?? 0) : ""}</span></div>
+        <div class="rest">${esc(p.remaining ?? p.score ?? "–")}</div>
+        <div class="muted">Ø ${fmt(p.average)}</div></div>`;
+    }).join("");
+    const visit = a.visit || [];
+    const dartsHtml = [0, 1, 2].map((i) => {
+      const d = visit[i];
+      return `<div class="dart${d ? "" : " empty"}"><b>${esc(d || "–")}</b><span>${d ? this._pts(d) + " Punkte" : "Dart " + (i + 1)}</span></div>`;
+    }).join("");
+    const vsum = visit.reduce((t, d) => t + this._pts(d), 0);
+    const coSt = (this._st(E.checkout) || {}).state;
+    const co = a.checkout || (coSt && !["unknown", "unavailable", ""].includes(coSt) ? coSt : null);
+    const winnerIdx = a.winner ? scores.findIndex((p) => p.player === a.winner) : -1;
+    const win = a.won || winnerIdx >= 0;
+    const banner = win
+      ? `<section class="card win"><h2>🏆 ${esc(winnerIdx >= 0 ? names[winnerIdx] : "Sieg")} gewinnt!</h2>
+          <div class="ctrl"><button class="btn primary" data-nav="newm" data-act="newmatch">Revanche</button><button class="btn" data-nav="setup" data-act="end">Zur Einrichtung</button></div></section>`
+      : `${a.bust ? `<section class="card bust">Überworfen!</section>` : ""}
+         ${x01 && co ? `<section class="card co"><span>Checkout für ${esc(scores[cur - 1] ? scores[cur - 1].remaining : "")}</span><b>${esc(Array.isArray(co) ? co.join(" · ") : co)}</b></section>` : ""}`;
+    return `${this._head(mlabel + (x01 ? " · " + (a.out_mode === "straight" ? "Straight Out" : a.out_mode === "master" ? "Master Out" : "Double Out") : ""), sub)}
+      <div class="pgrid${two ? " two" : ""}" style="grid-template-columns:repeat(${Math.min(scores.length || 1, two ? Math.ceil(scores.length / 2) : 4)},1fr)">${cards}</div>
+      <div class="lower">
+        <div class="lcol">
+          <section class="card"><div class="vhead"><h2>Aufnahme von ${esc(names[cur - 1] || "")}</h2><span class="muted">bisher <b class="big">${vsum}</b></span></div><div class="darts">${dartsHtml}</div></section>
+          ${banner}
+          <div class="ctrl bottom">
+            <button class="btn" data-nav="undo" data-act="undo">↶ Aufnahme zurück</button>
+            <button class="btn" data-nav="menu" data-act="menu">☰ Menü</button>
+            <button class="btn primary" data-nav="next" data-act="next">Nächster Spieler ⏯</button>
+          </div>
+        </div>
+        <section class="card boardcard">${this._svgBoard(visit)}</section>
+      </div>`;
+  }
+  _menuView() {
+    return `<div class="overlay"><div class="menu"><h2>Menü</h2>
+      <button class="btn" data-nav="mx1" data-act="resetdet">Erkennung zurücksetzen</button>
+      <button class="btn" data-nav="mx2" data-act="newmatch">Neues Match, gleiche Einstellungen</button>
+      <button class="btn danger" data-nav="mx3" data-act="end">Spiel beenden</button>
+      <button class="btn primary" data-nav="mx4" data-act="closemenu">Zurück zum Spiel</button></div></div>`;
+  }
+  _pts(d) {
+    const m = /^([SDT])(\d+)$/.exec(d || "");
+    if (m) return ({ S: 1, D: 2, T: 3 }[m[1]]) * Number(m[2]);
+    if (/^(BULL|DB|D25|50)$/.test(d)) return 50;
+    if (/^(25|S25|SB|OB)$/.test(d)) return 25;
+    return 0;
+  }
+  _svgBoard(visit) {
+    const p = (r, a) => `${(r * Math.sin(a)).toFixed(2)} ${(-r * Math.cos(a)).toFixed(2)}`;
+    const arc = (r1, r2, a1, a2) => `M${p(r1, a1)} L${p(r2, a1)} A${r2} ${r2} 0 0 1 ${p(r2, a2)} L${p(r1, a2)} A${r1} ${r1} 0 0 0 ${p(r1, a1)} Z`;
+    const st = Math.PI / 10;
+    let segs = "";
+    for (let i = 0; i < 20; i++) {
+      const a1 = (i - 0.5) * st, a2 = (i + 0.5) * st, ev = i % 2 === 0;
+      segs += `<path d="${arc(6.4, 58, a1, a2)}" fill="${ev ? "#1C1F24" : "#E9DFC6"}"/><path d="${arc(58, 64, a1, a2)}" fill="${ev ? "#C8322A" : "#2E9A4A"}"/><path d="${arc(64, 94, a1, a2)}" fill="${ev ? "#1C1F24" : "#E9DFC6"}"/><path d="${arc(94, 100, a1, a2)}" fill="${ev ? "#C8322A" : "#2E9A4A"}"/>`;
+    }
+    const nums = ORDER.map((t, i) => `<text x="${(106 * Math.sin(i * st)).toFixed(1)}" y="${(-106 * Math.cos(i * st)).toFixed(1)}" fill="#C9D1DB" font-size="8" text-anchor="middle" dominant-baseline="central">${t}</text>`).join("");
+    const hits = (visit || []).map((d, k) => {
+      let r, a;
+      const m = /^([SDT])(\d+)$/.exec(d || "");
+      if (m) { const idx = ORDER.indexOf(Number(m[2])); if (idx < 0) return ""; a = idx * st + (k - 1) * 0.05; r = m[1] === "T" ? 61 : m[1] === "D" ? 97 : 40 + k * 6; }
+      else if (/^(BULL|DB|D25|50)$/.test(d)) { r = 1.5 * k; a = k; }
+      else if (/^(25|S25|SB|OB)$/.test(d)) { r = 4.5; a = k * 2; }
+      else return "";
+      const x = (r * Math.sin(a)).toFixed(1), y = (-r * Math.cos(a)).toFixed(1);
+      return `<circle cx="${x}" cy="${y}" r="6" fill="#F2A341" opacity=".35"/><circle cx="${x}" cy="${y}" r="3" fill="#F2A341" stroke="#11151B" stroke-width=".8"/>`;
+    }).join("");
+    return `<svg viewBox="-115 -115 230 230" width="560" height="560" role="img" aria-label="Live-Scheibe"><circle r="112" fill="#0B0E12"/>${segs}<circle r="6.4" fill="#2E9A4A"/><circle r="2.6" fill="#C8322A"/>${nums}${hits}</svg>`;
+  }
+
+  // ---------- Bedienung ----------
+  _wire() {
+    const root = this.shadowRoot;
+    root.querySelectorAll("[data-act]").forEach((el) => el.addEventListener("click", () => this._act(el)));
+    root.querySelectorAll("[data-nav]").forEach((el) => el.addEventListener("focus", () => { this._focusId = el.dataset.nav; }));
+    root.querySelectorAll("[data-input]").forEach((el) => {
+      el.addEventListener("keydown", (ev) => {
+        if (ev.key === "Enter" || ev.key === "Escape" || ev.key === "GoBack") { ev.preventDefault(); ev.stopPropagation(); this._finishEdit(el); }
+      });
+      el.addEventListener("blur", () => { if (this._editing !== null) this._finishEdit(el); });
+    });
+  }
+  _finishEdit(el) {
+    const i = Number(el.dataset.input);
+    const v = el.value.trim();
+    this._setup.players[i] = v || "Spieler " + (i + 1);
+    this._editing = null;
+    this._focusId = "pn" + i;
+    this._saveSetup();
+    this._render();
+  }
+  _restoreFocus() {
+    const root = this.shadowRoot;
+    let el = this._focusId && root.querySelector(`[data-nav="${this._focusId}"]`);
+    if (!el) el = root.querySelector(this._menu ? '.overlay [data-nav]' : '[data-nav="start"], [data-nav="next"], [data-nav="newm"]') || root.querySelector("[data-nav]");
+    if (el) { el.focus({ preventScroll: true }); this._focusId = el.dataset.nav; }
+  }
+  _call(domain, service, data) { return this._hass.callService(domain, service, data || {}).catch((e) => console.warn("darts-tv", e)); }
+
+  async _act(el) {
+    const s = this._setup;
+    const act = el.dataset.act;
+    const i = Number(el.dataset.i);
+    if (act === "edit") { this._editing = i; this._focusId = "pin" + i; this._render(); const inp = this.shadowRoot.querySelector(`[data-input="${i}"]`); if (inp) { inp.focus(); inp.select(); } return; }
+    if (act === "up" && i > 0) { [s.players[i - 1], s.players[i]] = [s.players[i], s.players[i - 1]]; this._focusId = "pu" + (i - 1); }
+    if (act === "del") { s.players.splice(i, 1); if (!s.players.length) s.players.push("Spieler 1"); this._focusId = s.players.length > i ? "pd" + i : "addp"; }
+    if (act === "addp" && s.players.length < 8) { s.players.push(el.dataset.name || "Spieler " + (s.players.length + 1)); this._focusId = el.dataset.name ? "addp" : "pn" + (s.players.length - 1); }
+    if (act === "mode") { s.mode = el.dataset.v; this._focusId = "m_" + s.mode; }
+    if (act === "ring") { this._call("switch", "toggle", { entity_id: E.ring }); return; }
+    if (act === "start") { await this._start(); return; }
+    if (act === "next") { this._call("homedarts", "next_player"); return; }
+    if (act === "undo") { this._call("homedarts", "undo_visit"); return; }
+    if (act === "menu") { this._menu = true; this._focusId = "mx4"; }
+    if (act === "closemenu") { this._menu = false; this._focusId = "next"; }
+    if (act === "resetdet") { this._menu = false; this._focusId = "next"; this._call("button", "press", { entity_id: E.reset }); }
+    if (act === "newmatch") { this._menu = false; this._focusId = "next"; this._call("button", "press", { entity_id: E.newMatch }); }
+    if (act === "end") { this._menu = false; this._focusId = "start"; this._call("select", "select_option", { entity_id: E.game, option: "off" }); }
+    this._saveSetup();
+    this._render();
+  }
+  _adjust(key, dir) {
+    const s = this._setup;
+    const cyc = (arr, v) => arr[(arr.findIndex((a) => a[0] === v) + dir + arr.length) % arr.length][0];
+    const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+    if (key === "legs") s.legs = clamp(s.legs + dir, 1, 11);
+    if (key === "sets") s.sets = clamp(s.sets + dir, 1, 7);
+    if (key === "in") s.in = cyc(INOUT, s.in);
+    if (key === "out") s.out = cyc(INOUT, s.out);
+    if (key === "bull") s.bull = cyc(BULL, s.bull);
+    if (key === "rounds") s.rounds = clamp(s.rounds + dir * 5, 0, 50);
+    if (key === "bot") s.bot = s.bot === 0 && dir > 0 ? 30 : clamp(s.bot + dir * 5, 0, 120) < 30 ? 0 : clamp(s.bot + dir * 5, 0, 120);
+    if (key === "bullOff") s.bullOff = !s.bullOff;
+    this._focusId = "s_" + key;
+    this._saveSetup();
+    this._render();
+  }
+  async _start() {
+    if (this._busy) return;
+    this._busy = true;
+    const s = this._setup;
+    const n = Math.min(s.players.length, 8);
+    try {
+      for (let k = 1; k <= 8; k++) {
+        await this._call("text", "set_value", { entity_id: `text.autodarts_board_ubungsspiel_spieler_${k}`, value: k <= n ? s.players[k - 1] : "" });
+      }
+      await this._call("number", "set_value", { entity_id: E.count, value: n });
+      const data = { game: s.mode, legs: s.legs, sets: s.sets, bot_level: s.bot, bull_off: s.bullOff };
+      if (this._isX01(s.mode)) Object.assign(data, { in_mode: s.in, out_mode: s.out, bull_mode: s.bull, max_rounds: s.rounds });
+      await this._call("homedarts", "start_game", data);
+      this._focusId = "next";
+    } finally { this._busy = false; }
+  }
+
+  _onKey(ev) {
+    if (!this.isConnected || !this._hass) return;
+    if (this._editing !== null) return;
+    const k = ev.key;
+    const root = this.shadowRoot;
+    const active = root.activeElement;
+    const game = (this._st(E.game) || {}).state || "off";
+    const running = game !== "off";
+    const handled = () => { ev.preventDefault(); ev.stopPropagation(); };
+    if (k === "MediaPlayPause" || k === "MediaPlay" || k === "MediaPause") { if (running) { handled(); this._call("homedarts", "next_player"); } return; }
+    if (k === "ContextMenu" || k === "Menu" || k === "F1") { if (running) { handled(); this._menu = !this._menu; this._focusId = this._menu ? "mx4" : "next"; this._render(); } return; }
+    if (k === "Escape" || k === "GoBack" || k === "BrowserBack" || k === "Backspace") {
+      handled();
+      if (this._menu) { this._menu = false; this._focusId = "next"; this._render(); }
+      else if (running) this._call("homedarts", "undo_visit");
+      return;
+    }
+    if (k === "Enter" || k === "Select") {
+      if (active && active.dataset && active.dataset.adj) { handled(); this._adjust(active.dataset.adj, 1); }
+      return; // Buttons lösen selbst per Enter aus
+    }
+    const dirs = { ArrowUp: [0, -1], ArrowDown: [0, 1], ArrowLeft: [-1, 0], ArrowRight: [1, 0] };
+    if (!dirs[k]) return;
+    handled();
+    if (active && active.dataset && active.dataset.adj && (k === "ArrowLeft" || k === "ArrowRight")) { this._adjust(active.dataset.adj, k === "ArrowLeft" ? -1 : 1); return; }
+    this._move(dirs[k]);
+  }
+  _move([dx, dy]) {
+    const root = this.shadowRoot;
+    const scope = this._menu ? root.querySelector(".overlay") : root;
+    const els = [...scope.querySelectorAll("[data-nav]")];
+    const cur = root.activeElement && els.includes(root.activeElement) ? root.activeElement : null;
+    if (!cur) { if (els[0]) els[0].focus(); return; }
+    const r0 = cur.getBoundingClientRect();
+    const c0 = [r0.left + r0.width / 2, r0.top + r0.height / 2];
+    let best = null, bestD = Infinity;
+    for (const el of els) {
+      if (el === cur) continue;
+      const r = el.getBoundingClientRect();
+      const c = [r.left + r.width / 2, r.top + r.height / 2];
+      const vx = c[0] - c0[0], vy = c[1] - c0[1];
+      const along = vx * dx + vy * dy;
+      if (along <= 4) continue;
+      const across = Math.abs(dx ? vy : vx);
+      const d = along + across * 2.5;
+      if (d < bestD) { bestD = d; best = el; }
+    }
+    if (best) { best.focus({ preventScroll: true }); this._focusId = best.dataset.nav; }
+  }
+
+  _css() {
+    return `
+:host{position:fixed;inset:0;z-index:9;background:#11151B;display:block}
+.wrap{position:fixed;inset:0;background:#11151B;overflow:hidden}
+.stage{position:absolute;width:${DTV_W}px;height:${DTV_H}px;transform-origin:0 0;box-sizing:border-box;padding:40px 56px;display:flex;flex-direction:column;gap:28px;color:#E8ECF1;font-family:Inter,"Segoe UI",Roboto,sans-serif}
+h1{margin:0;font-size:44px;font-weight:700;letter-spacing:.3px}
+h2{margin:0 0 14px;font-size:30px;font-weight:700}
+.head{display:flex;align-items:center;justify-content:space-between}
+.title{display:flex;align-items:center;gap:20px}.sub{font-size:24px;color:#9AA5B3}
+.hright{display:flex;align-items:center;gap:16px}
+.pill{display:flex;align-items:center;gap:12px;background:#1B2129;border:1px solid #2A323D;border-radius:999px;padding:12px 22px;font-size:22px;color:#C9D1DB}.pill i{width:14px;height:14px;border-radius:50%;display:inline-block}
+.muted{color:#9AA5B3;font-size:22px}.hint{font-size:20px;color:#9AA5B3;font-weight:400;margin:0 0 16px}
+.card{background:#171C23;border:1px solid #242B35;border-radius:28px;padding:28px}
+button,.srow,input{font-family:inherit;outline:none}
+[data-nav]:focus{box-shadow:0 0 0 5px #F2A341,0 0 28px rgba(242,163,65,.55);transform:scale(1.03);position:relative;z-index:2}
+.btn{height:72px;padding:0 28px;border-radius:18px;border:1px solid #2A323D;background:#1D232C;color:#E8ECF1;font-size:24px;font-weight:600;transition:transform .12s}
+.btn.small{height:56px;font-size:20px}.btn.icon{width:64px;padding:0;font-size:22px}
+.btn.primary{background:#5AA9E6;border-color:#5AA9E6;color:#0D1620;font-weight:700}
+.btn.danger{background:#5A1F22;border-color:#8A2E33}
+.btn.dashed{width:100%;background:transparent;border:2px dashed #3A4452}
+.btn.start{margin-top:auto;height:92px;background:#F2A341;border:none;color:#11151B;font-size:30px;font-weight:800}
+.grid{display:grid;grid-template-columns:5fr 7fr;gap:32px;flex:1;min-height:0}
+.left,.right{display:flex;flex-direction:column;min-height:0}
+.plist{display:flex;flex-direction:column;gap:12px;overflow:hidden}
+.prow{display:flex;align-items:center;gap:14px}
+.nr{width:28px;color:#7F8A98;font-size:22px}
+.dot{width:52px;height:52px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-weight:800;color:#11151B;font-size:24px;flex:none}
+.pname,.pinput{flex:1;height:64px;border-radius:16px;border:1px solid #2A323D;background:#1D232C;color:#E8ECF1;font-size:26px;font-weight:600;text-align:left;padding:0 20px}
+.pinput{border-color:#F2A341}
+.addrow{margin-top:14px}
+.chips{display:flex;flex-wrap:wrap;gap:12px;margin-top:4px}
+.chip{height:64px;padding:0 24px;border-radius:16px;border:1px solid #2A323D;background:#1D232C;color:#E8ECF1;font-size:23px;font-weight:600}
+.chip.on{background:#F2A341;border-color:#F2A341;color:#11151B}
+.sgrid{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-bottom:24px}
+.srow{display:flex;justify-content:space-between;align-items:center;background:#1D232C;border-radius:16px;padding:0 22px;height:72px;font-size:23px;color:#C9D1DB}
+.val{display:flex;align-items:center;gap:16px}.val b{color:#7F8A98;font-size:28px}.val em{font-style:normal;font-weight:700;color:#E8ECF1;min-width:120px;text-align:center}
+.pgrid{display:grid;gap:20px}
+.pcard{background:#171C23;border:3px solid #242B35;border-radius:26px;padding:20px 26px;display:flex;flex-direction:column;gap:6px}
+.pcard.act{background:#1F2630;border-color:#F2A341}
+.ptop{display:flex;justify-content:space-between;align-items:center;font-size:26px;font-weight:600}.ptop i{width:16px;height:16px;border-radius:50%;display:inline-block;margin-right:12px}
+.rest{font-size:112px;font-weight:800;line-height:1;color:#B9C2CE}.pcard.act .rest{color:#fff}
+.pgrid.two .rest{font-size:72px}.pgrid.two .pcard{padding:14px 22px}
+.lower{display:grid;grid-template-columns:7fr 5fr;gap:28px;flex:1;min-height:0}
+.lcol{display:flex;flex-direction:column;gap:20px;min-height:0}
+.vhead{display:flex;justify-content:space-between;align-items:baseline}.big{font-size:40px;color:#E8ECF1}
+.darts{display:grid;grid-template-columns:repeat(3,1fr);gap:16px}
+.dart{height:140px;border-radius:20px;background:#1D232C;border:1px solid #2A323D;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px}
+.dart b{font-size:56px;font-weight:800}.dart span{font-size:22px;color:#9AA5B3}.dart.empty{background:#14181E}.dart.empty b{color:#5C6673}
+.co{display:flex;justify-content:space-between;align-items:center;border-color:#F2A341;background:#1F2630;font-size:24px;color:#C9D1DB}.co b{font-size:44px;color:#F2A341;letter-spacing:1px}
+.bust{background:#3A1E22;border-color:#8A2E33;font-size:34px;font-weight:800;text-align:center}
+.win{background:#1F2A22;border-color:#4CC38A}.win h2{font-size:44px}
+.ctrl{display:flex;gap:16px}.ctrl .btn{flex:1}.ctrl.bottom{margin-top:auto}
+.boardcard{display:flex;align-items:center;justify-content:center}
+.overlay{position:absolute;inset:0;background:rgba(5,7,10,.72);display:flex;align-items:center;justify-content:center;z-index:5}
+.menu{background:#171C23;border:1px solid #2A323D;border-radius:28px;padding:36px;width:640px;display:flex;flex-direction:column;gap:16px}
+`;
+  }
+}
+if (!customElements.get("darts-tv-card")) customElements.define("darts-tv-card", DartsTvCard);
+window.customCards = window.customCards || [];
+window.customCards.push({ type: "darts-tv-card", name: "Darts TV", description: "Vollbild-Darts für die Fernbedienung (HomeDarts)" });
+console.info("darts-tv-card " + DTV_VERSION);
