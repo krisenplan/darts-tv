@@ -5,6 +5,12 @@ import android.app.Activity
 import android.app.AlertDialog
 import android.content.Context
 import android.graphics.Color
+import android.net.nsd.NsdManager
+import android.net.nsd.NsdServiceInfo
+import android.os.Handler
+import android.os.Looper
+import android.webkit.CookieManager
+import java.net.Inet4Address
 import android.os.Bundle
 import android.text.InputType
 import android.view.KeyEvent
@@ -33,6 +39,11 @@ class MainActivity : Activity() {
     private lateinit var web: WebView
     private var menuLongFired = false
     private var pausedAt = 0L
+    private val main = Handler(Looper.getMainLooper())
+    private var nsd: NsdManager? = null
+    private var discovery: NsdManager.DiscoveryListener? = null
+    private var searching = false
+    private var triedDiscoveryAfterError = false
     private val prefs by lazy { getSharedPreferences("dartstv", Context.MODE_PRIVATE) }
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -52,15 +63,99 @@ class MainActivity : Activity() {
             isFocusableInTouchMode = true
             webViewClient = object : WebViewClient() {
                 override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
-                    if (request.isForMainFrame) showAddressDialog("Home Assistant ist unter dieser Adresse nicht erreichbar.")
+                    if (!request.isForMainFrame) return
+                    // Adresse nicht erreichbar (z. B. neue IP): erst automatisch suchen, dann fragen
+                    if (!triedDiscoveryAfterError) {
+                        triedDiscoveryAfterError = true
+                        findHomeAssistant(problemIfNotFound = "Home Assistant ist unter der gespeicherten Adresse nicht erreichbar.")
+                    } else {
+                        showAddressDialog("Home Assistant ist unter dieser Adresse nicht erreichbar.")
+                    }
+                }
+
+                override fun onPageFinished(view: WebView, url: String?) {
+                    if (url != null && url.startsWith("http")) {
+                        triedDiscoveryAfterError = false
+                        CookieManager.getInstance().flush()
+                    }
                 }
             }
         }
         setContentView(web)
         hideSystemBars()
 
+        CookieManager.getInstance().setAcceptCookie(true)
         val url = prefs.getString("url", null)
-        if (url.isNullOrBlank()) showAddressDialog(null) else web.loadUrl(url)
+        if (url.isNullOrBlank()) findHomeAssistant(problemIfNotFound = null) else web.loadUrl(url)
+    }
+
+    override fun onDestroy() {
+        stopDiscovery()
+        super.onDestroy()
+    }
+
+    private fun showStatus(text: String) {
+        val html = "<html><body style='margin:0;background:#11151B;color:#E8ECF1;font-family:sans-serif;" +
+            "display:flex;align-items:center;justify-content:center;height:100vh;font-size:4vh'>$text</body></html>"
+        web.loadDataWithBaseURL(null, html, "text/html", "utf-8", null)
+    }
+
+    /** Sucht Home Assistant im Heimnetz (Zeroconf "_home-assistant._tcp") und öffnet die Darts-Seite. */
+    private fun findHomeAssistant(problemIfNotFound: String?) {
+        if (searching) return
+        searching = true
+        showStatus("Suche Home Assistant im Netzwerk …")
+        val manager = getSystemService(Context.NSD_SERVICE) as NsdManager
+        nsd = manager
+        var done = false
+        fun finish(url: String?) {
+            if (done) return
+            done = true
+            main.post {
+                stopDiscovery()
+                searching = false
+                if (url != null) {
+                    prefs.edit().putString("url", url).apply()
+                    web.loadUrl(url)
+                    web.requestFocus()
+                } else {
+                    showAddressDialog(problemIfNotFound ?: "Home Assistant wurde im Netzwerk nicht automatisch gefunden.")
+                }
+            }
+        }
+        val listener = object : NsdManager.DiscoveryListener {
+            override fun onDiscoveryStarted(serviceType: String) {}
+            override fun onDiscoveryStopped(serviceType: String) {}
+            override fun onStartDiscoveryFailed(serviceType: String, errorCode: Int) { finish(null) }
+            override fun onStopDiscoveryFailed(serviceType: String, errorCode: Int) {}
+            override fun onServiceLost(service: NsdServiceInfo) {}
+            override fun onServiceFound(service: NsdServiceInfo) {
+                @Suppress("DEPRECATION")
+                manager.resolveService(service, object : NsdManager.ResolveListener {
+                    override fun onResolveFailed(info: NsdServiceInfo, errorCode: Int) {}
+                    override fun onServiceResolved(info: NsdServiceInfo) {
+                        @Suppress("DEPRECATION")
+                        val host = info.host ?: return
+                        val ip = if (host is Inet4Address) host.hostAddress else return
+                        finish("http://$ip:${info.port}/darts-tv/spiel")
+                    }
+                })
+            }
+        }
+        discovery = listener
+        try {
+            manager.discoverServices("_home-assistant._tcp", NsdManager.PROTOCOL_DNS_SD, listener)
+        } catch (e: Exception) {
+            finish(null)
+            return
+        }
+        main.postDelayed({ finish(null) }, 12_000)
+    }
+
+    private fun stopDiscovery() {
+        val l = discovery ?: return
+        discovery = null
+        try { nsd?.stopServiceDiscovery(l) } catch (_: Exception) {}
     }
 
     override fun onPause() {
@@ -163,6 +258,9 @@ class MainActivity : Activity() {
                 prefs.edit().putString("url", url).apply()
                 web.loadUrl(url)
                 web.requestFocus()
+            }
+            .setNeutralButton("Automatisch suchen") { _, _ ->
+                findHomeAssistant(problemIfNotFound = null)
             }
             .setNegativeButton("Abbrechen") { _, _ ->
                 prefs.getString("url", null)?.let { web.loadUrl(it) } ?: finish()

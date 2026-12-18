@@ -21,3 +21,8 @@ Vollbild-Darts für den Fire TV: zeigt die Darts-Seite aus Home Assistant (HomeD
 | Zurückspulen ⏪ | Seite neu laden | Seite neu laden |
 
 Die App lädt die Seite außerdem von selbst neu, wenn sie länger als 30 Sekunden im Hintergrund war. Auf der Seite gibt es oben rechts den Knopf „↻ Neu laden“.
+
+
+## Start und Anmeldung
+
+Beim ersten Start sucht die App Home Assistant selbst im Heimnetz (Zeroconf). Ändert sich die IP-Adresse, sucht sie beim nächsten Start neu. Bei der Anmeldung „Angemeldet bleiben“ anhaken, dann bleibt die App eingeloggt. Ab Build 7 ist die App immer mit demselben Schlüssel signiert, Updates lassen sich deshalb einfach drüberinstallieren.
