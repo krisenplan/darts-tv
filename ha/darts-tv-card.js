@@ -1,5 +1,5 @@
 // Darts TV Card – Vollbild-Darts-Seite für Home Assistant (HomeDarts), bedienbar mit der Fire-TV-Fernbedienung.
-const DTV_VERSION = "1.7.0";
+const DTV_VERSION = "1.8.0";
 const DTV_W = 1920, DTV_H = 1080;
 const E = {
   game: "select.autodarts_board_ubungsspiel",
@@ -71,9 +71,10 @@ class DartsTvCard extends HTMLElement {
   constructor() {
     super();
     this.attachShadow({ mode: "open" });
-    this._focusId = null;
+    this._focusId = "resume";
     this._sig = "";
     this._menu = false;
+    this._home = true;
     this._editing = null;
     this._busy = false;
     this._setup = this._loadSetup();
@@ -165,8 +166,10 @@ class DartsTvCard extends HTMLElement {
     if (!this._hass) return;
     const game = (this._st(E.game) || {}).state || "off";
     const running = game !== "off" && game !== "unavailable" && game !== "unknown";
-    const body = running ? this._board(game) : this._setupView();
-    this.shadowRoot.innerHTML = `<style>${this._css()}</style><div class="wrap"><div class="stage">${body}${this._menu && running ? this._menuView() : ""}</div></div>`;
+    if (!running) this._home = true;
+    const onBoard = running && !this._home;
+    const body = onBoard ? this._board(game) : this._setupView(running);
+    this.shadowRoot.innerHTML = `<style>${this._css()}</style><div class="wrap"><div class="stage">${body}${this._menu && onBoard ? this._menuView() : ""}</div></div>`;
     this._wire();
     this._scale();
     this._restoreFocus();
@@ -190,7 +193,7 @@ class DartsTvCard extends HTMLElement {
       <button class="btn small" data-nav="ring" data-act="ring">LED-Ring ${ring ? "aus" : "an"}</button></div></div>`;
   }
 
-  _setupView() {
+  _setupView(running) {
     const s = this._setup;
     const x01 = this._isX01(s.mode);
     const players = s.players.map((n, i) => `
@@ -227,7 +230,8 @@ class DartsTvCard extends HTMLElement {
         </section>
         <section class="card right"><h2>Spielmodus</h2><div class="chips">${modes}</div>
           <h2 style="margin-top:28px">Einstellungen <span class="hint">◀ ▶ ändert den Wert</span></h2><div class="sgrid">${rows}</div>
-          <button class="btn start" data-nav="start" data-act="start">${esc(sum)} – starten</button>
+          ${running ? `<button class="btn resume" data-nav="resume" data-act="resume">▶ Laufendes Spiel fortsetzen</button>` : ""}
+          <button class="btn start" data-nav="start" data-act="start">${esc(sum)} – ${running ? "neu starten" : "starten"}</button>
         </section>
       </div>`;
   }
@@ -404,6 +408,7 @@ class DartsTvCard extends HTMLElement {
     if (act === "mute") { this._setup.mute = !this._setup.mute; this._focusId = "snd"; if (!this._setup.mute) this._snd.next(); }
     if (act === "ring") { this._call("switch", "toggle", { entity_id: E.ring }); return; }
     if (act === "start") { await this._start(); return; }
+    if (act === "resume") { this._home = false; this._menu = false; this._focusId = "next"; this._render(); return; }
     if (act === "takeout") {
       const before = (this._st(E.score) || {}).attributes || {};
       const p0 = before.player, v0 = (before.visit || []).length;
@@ -454,7 +459,9 @@ class DartsTvCard extends HTMLElement {
       const data = { game: s.mode, legs: s.legs, sets: s.sets, bot_level: s.bot, bull_off: s.bullOff };
       if (this._isX01(s.mode)) Object.assign(data, { in_mode: s.in, out_mode: s.out, bull_mode: s.bull, max_rounds: s.rounds });
       await this._call("homedarts", "start_game", data);
+      this._home = false;
       this._focusId = "next";
+      this._render();
     } finally { this._busy = false; }
   }
 
@@ -466,14 +473,14 @@ class DartsTvCard extends HTMLElement {
     const root = this.shadowRoot;
     const active = root.activeElement;
     const game = (this._st(E.game) || {}).state || "off";
-    const running = game !== "off";
+    const running = game !== "off" && !this._home;
     const handled = () => { ev.preventDefault(); ev.stopPropagation(); };
     if (k === "MediaPlayPause" || k === "MediaPlay" || k === "MediaPause") { if (running) { handled(); this._call("homedarts", "next_player"); } return; }
     if (k === "ContextMenu" || k === "Menu" || k === "F1") { if (running) { handled(); this._menu = !this._menu; this._focusId = this._menu ? "mx4" : "next"; this._render(); } return; }
     if (k === "Escape" || k === "GoBack" || k === "BrowserBack" || k === "Backspace") {
       handled();
       if (this._menu) { this._menu = false; this._focusId = "next"; this._render(); }
-      else if (running) this._call("homedarts", "undo_visit");
+      else if (running) { this._home = true; this._focusId = "resume"; this._render(); }
       return;
     }
     if (k === "Enter" || k === "Select") {
@@ -530,6 +537,8 @@ button,.srow,input{font-family:inherit;outline:none}
 .btn.danger{background:#5A1F22;border-color:#8A2E33}
 .btn.takeout{width:100%;height:84px;background:#4CC38A;border-color:#4CC38A;color:#0D1A12;font-size:28px;font-weight:800}
 .btn.dashed{width:100%;background:transparent;border:2px dashed #3A4452}
+.btn.resume{height:80px;margin-top:auto;margin-bottom:16px;background:#5AA9E6;border:none;color:#0D1620;font-size:28px;font-weight:800}
+.btn.resume + .btn.start{margin-top:0}
 .btn.start{margin-top:auto;height:92px;background:#F2A341;border:none;color:#11151B;font-size:30px;font-weight:800}
 .grid{display:grid;grid-template-columns:5fr 7fr;gap:32px;flex:1;min-height:0}
 .left,.right{display:flex;flex-direction:column;min-height:0}
