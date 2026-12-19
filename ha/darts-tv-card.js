@@ -1,5 +1,5 @@
 // Darts TV Card – Vollbild-Darts-Seite für Home Assistant (HomeDarts), bedienbar mit der Fire-TV-Fernbedienung.
-const DTV_VERSION = "2.9.0";
+const DTV_VERSION = "2.10.0";
 const TTS_ENGINE = "tts.home_assistant_cloud";
 const DTV_W = 1920, DTV_H = 1080;
 const E = {
@@ -195,7 +195,17 @@ class DartsTvCard extends HTMLElement {
       this._sayRoute(a, now.player, missed ? (l.sum === 0 ? "Keine Punkte. " : l.sum + " Punkte. ") : "");
       return;
     }
+    // Allein spielen: kein Spielerwechsel, aber neue Runde = nächste Aufnahme
+    if ((a.scores || []).length === 1 && Number(now.round) > Number(prev.round)) {
+      this._snd.next();
+      const l = (this._lastSolo || null);
+      const missed = !this._visitSaid && l && l.darts.length && !l.bust;
+      this._visitSaid = false;
+      this._sayRoute(a, now.player, missed ? (l.sum === 0 ? "Keine Punkte. " : l.sum + " Punkte. ") : "");
+      return;
+    }
     if (!now.visit.length) this._visitSaid = false;
+    if (now.visit.length) this._lastSolo = { darts: now.visit.slice(), sum: now.visit.reduce((t, x) => t + this._pts(x), 0), bust: now.bust };
     if (now.visit.length > prev.visit.length) {
       const d = String(now.visit[now.visit.length - 1] || "").toUpperCase();
       if (!d || d === "MISS" || d === "M" || d === "0" || d === "S0") this._snd.miss();
@@ -226,7 +236,8 @@ class DartsTvCard extends HTMLElement {
   _sayRoute(a, pl, prefix) {
     const p = (a.scores || []).find((x) => x.player === pl) || {};
     const name = p.name || this._setup.players[pl - 1] || "Spieler " + pl;
-    let text = `${prefix || ""}${name}, du bist dran`;
+    const solo = (a.scores || []).length === 1;
+    let text = solo ? (prefix || "").trim() : `${prefix || ""}${name}, du bist dran`;
     if (this._isX01(a.game ?? (this._st(E.game) || {}).state)) {
       const coSt = (this._st(E.checkout) || {}).state;
       const hd = a.checkout || (coSt && !["unknown", "unavailable", ""].includes(coSt) ? coSt : null);
@@ -234,10 +245,10 @@ class DartsTvCard extends HTMLElement {
       if (route) {
         const parts = (Array.isArray(route) ? route : String(route).split(/\s+/)).filter(Boolean).map(dtvSayDart);
         const rest = Number(p.remaining) === 1 ? "einen Punkt" : `${p.remaining} Punkte`;
-        text += `. Du brauchst noch ${rest}: ${parts.join(", ")}`;
+        text += `${text ? (text.endsWith(".") ? " " : ". ") : ""}Du brauchst noch ${rest}: ${parts.join(", ")}`;
       }
     }
-    this._sayLater(text, 900);
+    if (text) this._sayLater(text, 900);
   }
 
   // Ansagen laufen nacheinander, keine schneidet die vorige ab
