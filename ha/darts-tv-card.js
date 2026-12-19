@@ -1,5 +1,5 @@
 // Darts TV Card – Vollbild-Darts-Seite für Home Assistant (HomeDarts), bedienbar mit der Fire-TV-Fernbedienung.
-const DTV_VERSION = "1.6.0";
+const DTV_VERSION = "1.6.1";
 const DTV_W = 1920, DTV_H = 1080;
 const E = {
   game: "select.autodarts_board_ubungsspiel",
@@ -131,7 +131,8 @@ class DartsTvCard extends HTMLElement {
   _loadSetup() {
     let s = null;
     try { s = JSON.parse(localStorage.getItem("darts-tv-setup") || "null"); } catch (e) { s = null; }
-    return Object.assign({ mute: false, players: ["Kris"], mode: "501", legs: 3, sets: 1, in: "straight", out: "double", bull: "25_50", rounds: 0, bot: 0, bullOff: false }, s || {});
+    if (s && !s.sv) { s.in = "straight"; s.out = "straight"; }
+    return Object.assign({ mute: false, players: ["Kris"], mode: "501", legs: 3, sets: 1, in: "straight", out: "straight", bull: "25_50", rounds: 0, bot: 0, bullOff: false }, s || {}, { sv: 2 });
   }
   _saveSetup() { try { localStorage.setItem("darts-tv-setup", JSON.stringify(this._setup)); } catch (e) { /* egal */ } }
 
