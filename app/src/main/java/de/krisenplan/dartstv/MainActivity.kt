@@ -26,6 +26,7 @@ import android.webkit.WebViewClient
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.TextView
+import android.widget.Toast
 
 /**
  * Darts TV: zeigt die Darts-Seite von Home Assistant im Vollbild und reicht die
@@ -55,6 +56,7 @@ class MainActivity : Activity() {
     private var triedDiscoveryAfterError = false
     private var tts: TextToSpeech? = null
     private var ttsReady = false
+    private var ttsStatus = "Sprachausgabe startet …"
     private val prefs by lazy { getSharedPreferences("dartstv", Context.MODE_PRIVATE) }
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -93,19 +95,20 @@ class MainActivity : Activity() {
             }
         }
         tts = TextToSpeech(this) { status ->
-            if (status == TextToSpeech.SUCCESS) {
-                val r = tts?.setLanguage(Locale.GERMANY)
-                ttsReady = r != TextToSpeech.LANG_MISSING_DATA && r != TextToSpeech.LANG_NOT_SUPPORTED
+            if (status != TextToSpeech.SUCCESS) {
+                ttsStatus = "Keine Sprachausgabe auf diesem Gerät (Fehler $status)"
+            } else {
+                val engine = tts?.defaultEngine ?: "?"
+                var lang = "Deutsch"
+                var r = tts?.setLanguage(Locale.GERMANY) ?: TextToSpeech.LANG_NOT_SUPPORTED
+                if (r < 0) r = tts?.setLanguage(Locale.GERMAN) ?: TextToSpeech.LANG_NOT_SUPPORTED
+                if (r < 0) { lang = "Gerätesprache (keine deutsche Stimme)"; r = tts?.setLanguage(Locale.getDefault()) ?: TextToSpeech.LANG_NOT_SUPPORTED }
+                ttsReady = r >= 0
+                ttsStatus = if (ttsReady) "Sprachausgabe bereit: $lang ($engine)" else "Sprachausgabe: keine Stimme verfügbar ($engine)"
             }
+            main.post { Toast.makeText(this, ttsStatus, Toast.LENGTH_LONG).show() }
         }
-        web.addJavascriptInterface(object {
-            @JavascriptInterface
-            fun speak(text: String) {
-                main.post { if (ttsReady) tts?.speak(text.take(200), TextToSpeech.QUEUE_FLUSH, null, "dtv") }
-            }
-            @JavascriptInterface
-            fun ready(): Boolean = ttsReady
-        }, "DartsTV")
+        web.addJavascriptInterface(SpeechBridge(), "DartsTV")
         setContentView(web)
         hideSystemBars()
 
@@ -292,5 +295,19 @@ class MainActivity : Activity() {
                 prefs.getString("url", null)?.let { web.loadUrl(it) } ?: finish()
             }
             .show()
+    }
+
+    /** Wird von der Darts-Seite aufgerufen: DartsTV.speak("…"), DartsTV.status() */
+    inner class SpeechBridge {
+        @JavascriptInterface
+        fun speak(text: String) {
+            main.post { if (ttsReady) tts?.speak(text.take(200), TextToSpeech.QUEUE_FLUSH, null, "dtv") }
+        }
+
+        @JavascriptInterface
+        fun ready(): Boolean = ttsReady
+
+        @JavascriptInterface
+        fun status(): String = ttsStatus
     }
 }

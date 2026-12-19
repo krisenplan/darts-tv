@@ -1,5 +1,5 @@
 // Darts TV Card – Vollbild-Darts-Seite für Home Assistant (HomeDarts), bedienbar mit der Fire-TV-Fernbedienung.
-const DTV_VERSION = "2.2.0";
+const DTV_VERSION = "2.3.0";
 const DTV_W = 1920, DTV_H = 1080;
 const E = {
   game: "select.autodarts_board_ubungsspiel",
@@ -195,8 +195,8 @@ class DartsTvCard extends HTMLElement {
     this._sayLater(`${name ? name + ", " : ""}du brauchst ${p.remaining}. ${parts.join(", ")}.`, 1100);
   }
   _sayLater(text, wait) { clearTimeout(this._sayT); this._sayT = setTimeout(() => this._say(text), wait || 650); }
-  _say(text) {
-    if (this._setup.mute) return;
+  _say(text, force) {
+    if (this._setup.mute && !force) return;
     try {
       if (window.DartsTV && window.DartsTV.speak) { window.DartsTV.speak(text); return; }
       if (window.speechSynthesis) {
@@ -308,7 +308,7 @@ class DartsTvCard extends HTMLElement {
           ${profBtns ? `<div class="chips">${profBtns}</div>` : ""}
         </section>
         <section class="card right"><h2>Spielmodus</h2><div class="chips">${modes}</div>
-          <h2 style="margin-top:28px">Einstellungen <span class="hint">◀ ▶ ändert den Wert</span></h2><div class="sgrid">${rows}</div>
+          <h2 style="margin-top:28px">Einstellungen <span class="hint">◀ ▶ ändert den Wert</span><button class="chip saytest" data-nav="saytest" data-act="saytest">🔊 Ansage testen</button></h2>${this._sayStatus ? `<p class="hint saystat">${esc(this._sayStatus)}</p>` : ""}<div class="sgrid">${rows}</div>
           ${running ? `<button class="btn resume" data-nav="resume" data-act="resume">▶ Laufendes Spiel fortsetzen</button>` : ""}
           <button class="btn start" data-nav="start" data-act="start">${esc(sum)} – ${running ? "neu starten" : "starten"}</button>
         </section>
@@ -501,6 +501,13 @@ class DartsTvCard extends HTMLElement {
     if (act === "mute") { this._setup.mute = !this._setup.mute; this._focusId = "snd"; if (!this._setup.mute) this._snd.next(); }
     if (act === "ring") { this._call("switch", "toggle", { entity_id: E.ring }); return; }
     if (act === "start") { await this._start(); return; }
+    if (act === "saytest") {
+      let st;
+      try { st = window.DartsTV && window.DartsTV.status ? window.DartsTV.status() : window.DartsTV ? "App-Sprachausgabe (alte App-Version)" : window.speechSynthesis ? "Browser-Sprachausgabe" : "Keine Sprachausgabe gefunden – bitte die neue App installieren"; } catch (e) { st = "Fehler: " + e; }
+      this._sayStatus = st + (this._setup.mute ? " · Ton ist aus" : "");
+      this._say("Ansage-Test. Einhundertachtzig!", true);
+      this._focusId = "saytest"; this._render(); return;
+    }
     if (act === "resume") { this._home = false; this._menu = false; this._focusId = "next"; this._render(); return; }
     if (act === "statusfix") {
       const stS = (this._st(E.status) || {}).state;
@@ -641,6 +648,7 @@ button,.srow,input{font-family:inherit;outline:none}
 .btn.danger{background:#5A1F22;border-color:#8A2E33}
 .btn.takeout{width:100%;height:84px;background:#4CC38A;border-color:#4CC38A;color:#0D1A12;font-size:28px;font-weight:800}
 .btn.dashed{width:100%;background:transparent;border:2px dashed #3A4452}
+.chip.saytest{margin-left:20px;font-size:20px;padding:8px 18px;vertical-align:middle}.saystat{margin:6px 0 0;color:#F2A341}
 .btn.resume{height:80px;margin-top:auto;margin-bottom:16px;background:#5AA9E6;border:none;color:#0D1620;font-size:28px;font-weight:800}
 .btn.resume + .btn.start{margin-top:0}
 .btn.start{margin-top:auto;height:92px;background:#F2A341;border:none;color:#11151B;font-size:30px;font-weight:800}
