@@ -46,3 +46,18 @@ banner(1280,720,"preview.png")
 for d,f in [("xhdpi",1),("xxhdpi",2)]: banner(320*f,180*f,f"banner-{d}.png")
 for d,sz in [("mdpi",48),("hdpi",72),("xhdpi",96),("xxhdpi",144),("xxxhdpi",192)]: icon(sz,f"icon-{d}.png")
 icon(512,"icon-preview.png")
+
+def tile(S,path):
+    s=cairo.ImageSurface(cairo.FORMAT_RGB24,S,S); ctx=cairo.Context(s)
+    g=cairo.LinearGradient(0,0,S,S); g.add_color_stop_rgb(0,0.10,0.12,0.16); g.add_color_stop_rgb(1,0.05,0.06,0.08); ctx.set_source(g); ctx.paint()
+    r=cairo.RadialGradient(S*0.5,S*0.38,0,S*0.5,S*0.38,S*0.6); r.add_color_stop_rgba(0,0.95,0.64,0.25,0.20); r.add_color_stop_rgba(1,0.95,0.64,0.25,0); ctx.set_source(r); ctx.paint()
+    board(S*0.5,S*0.38,S*0.225,ctx); dart(ctx,S*0.5+S*0.01,S*0.38-S*0.01,math.radians(-38),S*0.27)
+    ctx.select_font_face("Montserrat",cairo.FONT_SLANT_NORMAL,cairo.FONT_WEIGHT_BOLD)
+    ctx.set_font_size(S*0.19)
+    t1,t2="Darts ","TV"
+    w1=ctx.text_extents(t1)[4]; w2=ctx.text_extents(t2)[4]; x=(S-(w1+w2))/2; y=S*0.90
+    ctx.move_to(x,y); ctx.set_source_rgb(0.95,0.96,0.97); ctx.show_text(t1)
+    ctx.set_source_rgb(0.95,0.64,0.25); ctx.show_text(t2)
+    s.write_to_png(path)
+tile(640,"tile-preview.png")
+for d,sz in [("mdpi",160),("hdpi",240),("xhdpi",320),("xxhdpi",480),("xxxhdpi",640)]: tile(sz,f"tile-{d}.png")
