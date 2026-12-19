@@ -32,7 +32,7 @@ import android.widget.TextView
  * Tasten der Fire-TV-Fernbedienung an die Seite weiter.
  *
  * Steuerkreuz -> Pfeiltasten, OK -> Enter (macht die WebView selbst)
- * Zurück      -> "Escape" (Hauptmenü / Menü schließen)
+ * Zurück      -> "Escape" (Hauptmenü / Menü schließen), zweimal schnell: App schließen
  * Ansagen     -> die Seite ruft DartsTV.speak("…") auf, die App spricht es auf Deutsch
  * Updates     -> beim Start und über DartsTV.checkUpdate() aus dem GitHub-Release "latest"
  * Play/Pause  -> "MediaPlayPause" (nächster Spieler)
@@ -57,6 +57,7 @@ class MainActivity : Activity() {
     private var tts: TextToSpeech? = null
     private var ttsReady = false
     private var ttsStatus = "Sprachausgabe startet …"
+    private var lastBack = 0L
     private val updater by lazy { Updater(this) }
     private val prefs by lazy { getSharedPreferences("dartstv", Context.MODE_PRIVATE) }
 
@@ -258,6 +259,11 @@ class MainActivity : Activity() {
             }
             KeyEvent.KEYCODE_BACK -> {
                 if (event.repeatCount > 0) return true
+                // Zweimal kurz hintereinander Zurück: App schließen
+                val now = android.os.SystemClock.uptimeMillis()
+                if (now - lastBack < 1500) { finish(); return true }
+                lastBack = now
+                android.widget.Toast.makeText(this, "Zum Beenden nochmal Zurück drücken", android.widget.Toast.LENGTH_SHORT).show()
                 if (onDartsPage()) { sendKey("Escape"); return true }
                 if (web.canGoBack()) { web.goBack(); return true }
             }
