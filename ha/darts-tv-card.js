@@ -1,5 +1,5 @@
 // Darts TV Card – Vollbild-Darts-Seite für Home Assistant (HomeDarts), bedienbar mit der Fire-TV-Fernbedienung.
-const DTV_VERSION = "2.8.0";
+const DTV_VERSION = "2.8.1";
 const TTS_ENGINE = "tts.home_assistant_cloud";
 const DTV_W = 1920, DTV_H = 1080;
 const E = {
@@ -253,20 +253,35 @@ class DartsTvCard extends HTMLElement {
   async _sayHa(text, waitEnd) {
     if (!this._hass || !this._hass.callApi) throw new Error("kein Home Assistant");
     if (!this._ttsCache) this._ttsCache = new Map();
-    let src = this._ttsCache.get(text);
-    if (!src) {
+    const fresh = async () => {
       const r = await this._hass.callApi("POST", "tts_get_url", { engine_id: TTS_ENGINE, message: text, language: "de-DE" });
-      src = r.path || r.url;
+      const src = r.path || r.url;
       if (!src) throw new Error("keine Audio-Adresse");
-      this._ttsCache.set(text, src);
+      this._ttsCache.set(text, { src, t: Date.now() });
+      return src;
+    };
+    const play = async (src) => {
+      if (this._audio) { try { this._audio.pause(); } catch (e) { /* egal */ } }
+      const au = new Audio(src);
+      this._audio = au;
+      await au.play();
+      return au;
+    };
+    // Home Assistant gibt nur kurz gültige Audio-Adressen aus: gemerkte Adressen höchstens 2 Minuten nutzen,
+    // und wenn das Abspielen scheitert, einmal frisch anfragen
+    const c = this._ttsCache.get(text);
+    let au;
+    try {
+      au = await play(c && Date.now() - c.t < 120000 ? c.src : await fresh());
+    } catch (e1) {
+      this._ttsCache.delete(text);
+      await new Promise((r) => setTimeout(r, 300));
+      au = await play(await fresh());
     }
-    if (this._audio) { try { this._audio.pause(); } catch (e) { /* egal */ } }
-    const au = new Audio(src);
-    this._audio = au;
-    await au.play();
     if (waitEnd) await new Promise((res) => { au.onended = au.onerror = au.onpause = res; setTimeout(res, 8000); });
     this._ttsErr = null;
   }
+
   _sayLocal(text) {
     try {
       if (window.DartsTV && window.DartsTV.speak && (!window.DartsTV.ready || window.DartsTV.ready())) { window.DartsTV.speak(text); return; }
