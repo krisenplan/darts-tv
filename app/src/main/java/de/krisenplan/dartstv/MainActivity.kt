@@ -26,7 +26,6 @@ import android.webkit.WebViewClient
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.TextView
-import android.widget.Toast
 
 /**
  * Darts TV: zeigt die Darts-Seite von Home Assistant im Vollbild und reicht die
@@ -106,7 +105,7 @@ class MainActivity : Activity() {
                 ttsReady = r >= 0
                 ttsStatus = if (ttsReady) "Sprachausgabe bereit: $lang ($engine)" else "Sprachausgabe: keine Stimme verfügbar ($engine)"
             }
-            main.post { Toast.makeText(this, ttsStatus, Toast.LENGTH_LONG).show() }
+            // Keine Meldung beim Start: die Ansagen laufen über Home Assistant Cloud, die Gerätestimme ist nur Ersatz
         }
         web.addJavascriptInterface(SpeechBridge(), "DartsTV")
         setContentView(web)
