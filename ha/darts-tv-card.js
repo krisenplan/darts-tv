@@ -1,5 +1,5 @@
 // Darts TV Card – Vollbild-Darts-Seite für Home Assistant (HomeDarts), bedienbar mit der Fire-TV-Fernbedienung.
-const DTV_VERSION = "2.6.1";
+const DTV_VERSION = "2.7.0";
 const TTS_ENGINE = "tts.home_assistant_cloud";
 const DTV_W = 1920, DTV_H = 1080;
 const E = {
@@ -179,8 +179,17 @@ class DartsTvCard extends HTMLElement {
       this._sayLater(`Glückwunsch${l.name ? ", " + l.name : ""}! Leg gewonnen${l.darts ? " mit " + l.darts + " Darts" : ""}`, 1500);
       return;
     }
-    if (now.bust && !prev.bust) { this._snd.bust(); this._sayLater("Überworfen"); return; }
-    if (now.player !== prev.player) { this._snd.next(); this._sayRoute(a, now.player); return; }
+    if (now.bust && !prev.bust) { this._snd.bust(); this._visitSaid = true; this._sayLater("Überworfen"); return; }
+    if (now.player !== prev.player) {
+      this._snd.next();
+      // Aufnahme mit weniger als 3 erkannten Darts: Summe jetzt nachholen
+      const l = (this._last || {})[prev.player];
+      const missed = !this._visitSaid && l && l.darts.length && !l.bust;
+      this._visitSaid = false;
+      this._sayRoute(a, now.player, missed ? (l.sum === 0 ? "Keine Punkte. " : l.sum + " Punkte. ") : "");
+      return;
+    }
+    if (!now.visit.length) this._visitSaid = false;
     if (now.visit.length > prev.visit.length) {
       const d = String(now.visit[now.visit.length - 1] || "").toUpperCase();
       if (!d || d === "MISS" || d === "M" || d === "0" || d === "S0") this._snd.miss();
@@ -190,6 +199,7 @@ class DartsTvCard extends HTMLElement {
       else this._snd.hit();
       if (now.visit.length === 3 && prev.visit.length < 3 && !now.bust) {
         const sum = now.visit.reduce((t, x) => t + this._pts(x), 0);
+        this._visitSaid = true;
         this._sayLater(sum === 180 ? "Einhundertachtzig!" : sum === 0 ? "Keine Punkte" : String(sum));
       }
     }
@@ -206,10 +216,10 @@ class DartsTvCard extends HTMLElement {
     if (!p) return "";
     return p.name || this._setup.players[(p.player || 1) - 1] || "";
   }
-  _sayRoute(a, pl) {
+  _sayRoute(a, pl, prefix) {
     const p = (a.scores || []).find((x) => x.player === pl) || {};
     const name = p.name || this._setup.players[pl - 1] || "Spieler " + pl;
-    let text = `${name}, du bist dran`;
+    let text = `${prefix || ""}${name}, du bist dran`;
     if (this._isX01(a.game ?? (this._st(E.game) || {}).state)) {
       const coSt = (this._st(E.checkout) || {}).state;
       const hd = a.checkout || (coSt && !["unknown", "unavailable", ""].includes(coSt) ? coSt : null);
@@ -223,16 +233,18 @@ class DartsTvCard extends HTMLElement {
     this._sayLater(text, 900);
   }
 
-  _sayLater(text, wait) { clearTimeout(this._sayT); this._sayT = setTimeout(() => this._say(text), wait || 650); }
+  // Ansagen laufen nacheinander, keine schneidet die vorige ab
+  _sayLater(text, wait) { setTimeout(() => this._say(text), wait || 650); }
   _say(text, force) {
     if (this._setup.mute && !force) return;
-    this._sayHa(text).catch((e) => {
+    const job = () => this._sayHa(text, true).catch((e) => {
       this._ttsErr = String((e && (e.message || e.body && e.body.message)) || e);
       this._sayLocal(text);
     });
+    this._sayQ = (this._sayQ || Promise.resolve()).then(job, job);
   }
   // Ansage über Home Assistant Cloud (deutsche Stimme), abgespielt in der Seite
-  async _sayHa(text) {
+  async _sayHa(text, waitEnd) {
     if (!this._hass || !this._hass.callApi) throw new Error("kein Home Assistant");
     if (!this._ttsCache) this._ttsCache = new Map();
     let src = this._ttsCache.get(text);
@@ -243,8 +255,10 @@ class DartsTvCard extends HTMLElement {
       this._ttsCache.set(text, src);
     }
     if (this._audio) { try { this._audio.pause(); } catch (e) { /* egal */ } }
-    this._audio = new Audio(src);
-    await this._audio.play();
+    const au = new Audio(src);
+    this._audio = au;
+    await au.play();
+    if (waitEnd) await new Promise((res) => { au.onended = au.onerror = au.onpause = res; setTimeout(res, 8000); });
     this._ttsErr = null;
   }
   _sayLocal(text) {
