@@ -1,5 +1,5 @@
 // Darts TV Card – Vollbild-Darts-Seite für Home Assistant (HomeDarts), bedienbar mit der Fire-TV-Fernbedienung.
-const DTV_VERSION = "2.0.0";
+const DTV_VERSION = "2.1.0";
 const DTV_W = 1920, DTV_H = 1080;
 const E = {
   game: "select.autodarts_board_ubungsspiel",
@@ -68,6 +68,54 @@ class DtvSound {
   }
 }
 
+
+// ---------- Eigener Checkout-Rechner für Straight Out und Master Out ----------
+const DTV_SEGS = (() => {
+  const out = [];
+  for (let n = 1; n <= 20; n++) {
+    out.push({ n: "S" + n, v: n, c: 1 + (20 - n) * 0.01, fin: "s" });
+    out.push({ n: "D" + n, v: 2 * n, c: 2.6 + (20 - n) * 0.01, fin: "d" });
+    out.push({ n: "T" + n, v: 3 * n, c: n === 20 ? 2 : n === 19 ? 2.1 : n === 18 ? 2.2 : 2.4 + (20 - n) * 0.01, fin: "t" });
+  }
+  out.push({ n: "S25", v: 25, c: 2.5, fin: "s" });
+  out.push({ n: "Bull", v: 50, c: 3, fin: "d" });
+  return out;
+})();
+const DTV_CO_CACHE = {};
+function dtvCheckout(rest, dartsLeft, outMode) {
+  rest = Number(rest); dartsLeft = Math.max(0, Math.min(3, Number(dartsLeft)));
+  if (!(rest > 0) || !dartsLeft || rest > 60 * dartsLeft) return null;
+  const key = rest + "|" + dartsLeft + "|" + outMode;
+  if (key in DTV_CO_CACHE) return DTV_CO_CACHE[key];
+  const okLast = (g) => outMode === "master" ? g.fin !== "s" : true;
+  let best = null;
+  const consider = (route) => {
+    const cost = route.reduce((t, g) => t + g.c, 0);
+    if (!best || route.length < best.len || (route.length === best.len && cost < best.cost)) best = { len: route.length, cost, route };
+  };
+  for (const a of DTV_SEGS) if (a.v === rest && okLast(a)) consider([a]);
+  if (!best && dartsLeft >= 2) for (const a of DTV_SEGS) for (const b of DTV_SEGS) if (a.v + b.v === rest && okLast(b)) consider([a, b]);
+  if (!best && dartsLeft >= 3) for (const a of DTV_SEGS) { if (a.v >= rest) continue; for (const b of DTV_SEGS) { const r = rest - a.v - b.v; if (r <= 0) continue; for (const c of DTV_SEGS) if (c.v === r && okLast(c)) consider([a, b, c]); } }
+  let res = null;
+  if (best) {
+    const rank = (g) => (g.n === "T20" ? 1000 : 0) + g.v;
+    const r = best.route.slice();
+    const last = outMode === "master" ? r.pop() : null;
+    r.sort((x, y) => rank(y) - rank(x));
+    if (last) r.push(last);
+    res = r.map((g) => g.n);
+  }
+  DTV_CO_CACHE[key] = res;
+  return res;
+}
+function dtvSayDart(d) {
+  if (d === "Bull") return "Bull";
+  if (d === "S25") return "Single Bull";
+  const m = /^([SDT])(\d+)$/.exec(d);
+  if (!m) return d;
+  return ({ S: "", D: "Doppel ", T: "Triple " })[m[1]] + m[2];
+}
+
 class DartsTvCard extends HTMLElement {
   constructor() {
     super();
@@ -119,7 +167,7 @@ class DartsTvCard extends HTMLElement {
     if (!prev || game === "off" || prev.game !== game || this._setup.mute) return;
     if (now.win && !prev.win) { this._snd.win(); return; }
     if (now.bust && !prev.bust) { this._snd.bust(); this._sayLater("Überworfen"); return; }
-    if (now.player !== prev.player) { this._snd.next(); return; }
+    if (now.player !== prev.player) { this._snd.next(); this._sayRoute(a, now.player); return; }
     if (now.visit.length > prev.visit.length) {
       const d = String(now.visit[now.visit.length - 1] || "").toUpperCase();
       if (!d || d === "MISS" || d === "M" || d === "0" || d === "S0") this._snd.miss();
@@ -135,7 +183,18 @@ class DartsTvCard extends HTMLElement {
   }
 
   // ---------- Ansage (über die App, sonst über den Browser) ----------
-  _sayLater(text) { clearTimeout(this._sayT); this._sayT = setTimeout(() => this._say(text), 650); }
+  _sayRoute(a, pl) {
+    if (!this._isX01(a.game ?? (this._st(E.game) || {}).state)) return;
+    const coSt = (this._st(E.checkout) || {}).state;
+    const hd = a.checkout || (coSt && !["unknown", "unavailable", ""].includes(coSt) ? coSt : null);
+    const route = this._route(a, pl, hd);
+    if (!route) return;
+    const p = (a.scores || []).find((x) => x.player === pl) || {};
+    const name = p.name || this._setup.players[pl - 1] || "";
+    const parts = (Array.isArray(route) ? route : String(route).split(/\s+/)).filter(Boolean).map(dtvSayDart);
+    this._sayLater(`${name ? name + ", " : ""}du brauchst ${p.remaining}. ${parts.join(", ")}.`, 1100);
+  }
+  _sayLater(text, wait) { clearTimeout(this._sayT); this._sayT = setTimeout(() => this._say(text), wait || 650); }
   _say(text) {
     if (this._setup.mute) return;
     try {
@@ -280,7 +339,8 @@ class DartsTvCard extends HTMLElement {
     }).join("");
     const vsum = visit.reduce((t, d) => t + this._pts(d), 0);
     const coSt = (this._st(E.checkout) || {}).state;
-    const co = a.checkout || (coSt && !["unknown", "unavailable", ""].includes(coSt) ? coSt : null);
+    const hdCo = a.checkout || (coSt && !["unknown", "unavailable", ""].includes(coSt) ? coSt : null);
+    const co = this._route(a, cur, hdCo);
     const w = a.winner;
     let winnerIdx = -1;
     if (w != null && w !== "") {
@@ -347,6 +407,18 @@ class DartsTvCard extends HTMLElement {
     if (p.player === cur) return (round - 1) * 3 + (a.visit || []).length;
     return (p.player < cur ? round : round - 1) * 3;
   }
+  // Checkout-Weg: bei Straight/Master Out selbst gerechnet, sonst der von HomeDarts
+  _route(a, pl, fallback) {
+    const om = a.out_mode || (a.double_out ? "double" : "straight");
+    if (om !== "straight" && om !== "master") return fallback;
+    const p = (a.scores || []).find((x) => x.player === pl);
+    if (!p) return null;
+    const left = pl === a.player ? 3 - (a.visit || []).length : 3;
+    if (a.bust) return null;
+    const r = dtvCheckout(p.remaining, left, om);
+    return r ? r.join(" ") : null;
+  }
+
   _pts(d) {
     const m = /^([SDT])(\d+)$/.exec(d || "");
     if (m) return ({ S: 1, D: 2, T: 3 }[m[1]]) * Number(m[2]);
