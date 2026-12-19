@@ -1,5 +1,5 @@
 // Darts TV Card – Vollbild-Darts-Seite für Home Assistant (HomeDarts), bedienbar mit der Fire-TV-Fernbedienung.
-const DTV_VERSION = "1.8.1";
+const DTV_VERSION = "1.9.0";
 const DTV_W = 1920, DTV_H = 1080;
 const E = {
   game: "select.autodarts_board_ubungsspiel",
@@ -11,6 +11,7 @@ const E = {
   ring: "switch.grillplatz_led_ring_dartscheibe",
   newMatch: "button.autodarts_board_ubungsspiel_neues_match",
   reset: "button.autodarts_board_erkennung_zurucksetzen",
+  detect: "switch.autodarts_board_erkennung",
 };
 const MODES = [
   ["301", "301", true], ["501", "501", true], ["701", "701", true], ["cricket", "Cricket", false],
@@ -187,7 +188,7 @@ class DartsTvCard extends HTMLElement {
     const ok = stS === "throw";
     const ring = (this._st(E.ring) || {}).state === "on";
     return `<div class="head"><div class="title"><svg width="48" height="48" viewBox="0 0 36 36" aria-hidden="true"><circle cx="18" cy="18" r="16" fill="none" stroke="#F2A341" stroke-width="2.5"/><circle cx="18" cy="18" r="9" fill="none" stroke="#5AA9E6" stroke-width="2.5"/><circle cx="18" cy="18" r="2.5" fill="#F2A341"/></svg><h1>${esc(title)}</h1>${sub ? `<span class="sub">${esc(sub)}</span>` : ""}</div>
-      <div class="hright"><span class="pill"><i style="background:${ok ? "#4CC38A" : stS === "error" ? "#F27474" : "#E6A23C"}"></i>${esc(STATUS_TXT[stS] || stS || "–")}</span>
+      <div class="hright"><button class="pill" data-nav="status" data-act="statusfix" aria-label="Erkennung zurücksetzen"><i style="background:${ok ? "#4CC38A" : stS === "error" ? "#F27474" : "#E6A23C"}"></i>${esc(this._fixing && Date.now() - this._fixing < 4000 ? "Setze zurück …" : STATUS_TXT[stS] || stS || "–")}<b>↻</b></button>
       <button class="btn small" data-nav="reload" data-act="reload" aria-label="Seite neu laden">↻ Neu laden</button>
       <button class="btn small" data-nav="snd" data-act="mute">${this._setup.mute ? "Ton an" : "Ton aus"}</button>
       <button class="btn small" data-nav="ring" data-act="ring">LED-Ring ${ring ? "aus" : "an"}</button></div></div>`;
@@ -397,7 +398,7 @@ class DartsTvCard extends HTMLElement {
   async _act(el) {
     this._snd.unlock();
     const s = this._setup;
-    const act = el.dataset.act;
+    let act = el.dataset.act;
     const i = Number(el.dataset.i);
     if (act === "edit") { this._editing = i; this._focusId = "pin" + i; this._render(); const inp = this.shadowRoot.querySelector(`[data-input="${i}"]`); if (inp) { inp.focus(); inp.select(); } return; }
     if (act === "up" && i > 0) { [s.players[i - 1], s.players[i]] = [s.players[i], s.players[i - 1]]; this._focusId = "pu" + (i - 1); }
@@ -409,10 +410,21 @@ class DartsTvCard extends HTMLElement {
     if (act === "ring") { this._call("switch", "toggle", { entity_id: E.ring }); return; }
     if (act === "start") { await this._start(); return; }
     if (act === "resume") { this._home = false; this._menu = false; this._focusId = "next"; this._render(); return; }
+    if (act === "statusfix") {
+      const stS = (this._st(E.status) || {}).state;
+      this._focusId = "status";
+      this._fixing = Date.now();
+      setTimeout(() => this._render(), 4100);
+      if (stS === "stopped") { this._call("switch", "turn_on", { entity_id: E.detect }); this._render(); return; }
+      if (stS === "takeout" || stS === "takeout_in_progress") { act = "takeout"; }
+      else { this._call("button", "press", { entity_id: E.reset }); this._render(); return; }
+    }
     if (act === "takeout") {
+      const fromStatus = this._focusId === "status";
       const before = (this._st(E.score) || {}).attributes || {};
       const p0 = before.player, v0 = (before.visit || []).length;
-      this._focusId = "next";
+      if (!fromStatus) this._focusId = "next";
+      this._render();
       await this._call("button", "press", { entity_id: E.reset });
       setTimeout(() => {
         const a = (this._st(E.score) || {}).attributes || {};
@@ -526,7 +538,7 @@ h2{margin:0 0 14px;font-size:30px;font-weight:700}
 .head{display:flex;align-items:center;justify-content:space-between}
 .title{display:flex;align-items:center;gap:20px}.sub{font-size:24px;color:#9AA5B3}
 .hright{display:flex;align-items:center;gap:16px}
-.pill{display:flex;align-items:center;gap:12px;background:#1B2129;border:1px solid #2A323D;border-radius:999px;padding:12px 22px;font-size:22px;color:#C9D1DB}.pill i{width:14px;height:14px;border-radius:50%;display:inline-block}
+.pill{display:flex;align-items:center;gap:12px;background:#1B2129;border:1px solid #2A323D;border-radius:999px;padding:12px 22px;font-size:22px;color:#C9D1DB;font-family:inherit;cursor:pointer}.pill b{font-size:22px;color:#7F8A98;margin-left:4px}.pill i{width:14px;height:14px;border-radius:50%;display:inline-block}
 .muted{color:#9AA5B3;font-size:22px}.hint{font-size:20px;color:#9AA5B3;font-weight:400;margin:0 0 16px}
 .card{background:#171C23;border:1px solid #242B35;border-radius:28px;padding:28px}
 button,.srow,input{font-family:inherit;outline:none}
