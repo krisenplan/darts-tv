@@ -1,5 +1,5 @@
 // Darts TV Card – Vollbild-Darts-Seite für Home Assistant (HomeDarts), bedienbar mit der Fire-TV-Fernbedienung.
-const DTV_VERSION = "2.7.0";
+const DTV_VERSION = "2.8.0";
 const TTS_ENGINE = "tts.home_assistant_cloud";
 const DTV_W = 1920, DTV_H = 1080;
 const E = {
@@ -161,18 +161,24 @@ class DartsTvCard extends HTMLElement {
   _sounds() {
     const game = (this._st(E.game) || {}).state || "off";
     const a = (this._st(E.score) || {}).attributes || {};
-    const now = { game, player: a.player, visit: (a.visit || []).slice(), win: !!(a.won || a.winner), bust: !!a.bust, round: a.round, leg: ((a.legs || [])[0] || {}).ended || null };
+    const now = { game, player: a.player, visit: (a.visit || []).slice(), win: !!(a.won || a.winner), bust: !!a.bust, round: a.round, leg: ((a.legs || [])[0] || {}).ended || null, sum: (a.summary || {}).ended || null };
     const prev = this._prev;
     this._prev = now;
     this._trackLast(prev, now, a);
     if (!prev || game === "off" || prev.game !== game || this._setup.mute) return;
     if (now.win && !prev.win) {
       this._snd.win();
+      // HomeDarts setzt "won" bei jedem gewonnenen Leg; das Spiel ist erst gewonnen, wenn die nötigen Legs erreicht sind
       const wn = this._winnerName(a);
-      if (!(this._legSaidAt && Date.now() - this._legSaidAt < 20000)) this._sayLater(`Herzlichen Glückwunsch${wn ? ", " + wn : ""}! Du hast das Spiel gewonnen`, 1500);
+      const wp = (a.scores || []).find((x) => x.player === a.player) || {};
+      const need = Number(a.legs_to_win) || 1, sets = Number(a.sets_to_win) || 1;
+      const match = a.winner != null || (now.sum && now.sum !== prev.sum) || (sets > 1 ? Number(wp.sets) >= sets : Number(wp.legs) >= need) || (need === 1 && sets === 1);
+      this._legSaidAt = Date.now();
+      if (match) this._sayLater(`Herzlichen Glückwunsch${wn ? ", " + wn : ""}! Du hast das Spiel gewonnen`, 1500);
+      else this._sayLater(`Glückwunsch${wn ? ", " + wn : ""}! Leg gewonnen${a.darts ? " mit " + a.darts + " Darts" : ""}`, 1500);
       return;
     }
-    if (now.leg && prev.leg && now.leg !== prev.leg) {
+    if (now.leg && prev.leg && now.leg !== prev.leg && !(this._legSaidAt && Date.now() - this._legSaidAt < 30000)) {
       const l = (a.legs || [])[0] || {};
       this._snd.win();
       this._legSaidAt = Date.now();
@@ -466,13 +472,24 @@ class DartsTvCard extends HTMLElement {
     return `<div class="plast${l.bust ? " lbust" : ""}">Letzter Zug <b>${l.bust ? "Bust" : l.sum}</b><span>${esc(l.darts.join(" · "))}</span></div>`;
   }
 
+  // Darts im laufenden Leg: der Spieler am Wurf aus HomeDarts ("darts"), die anderen aus Runde und Wurfreihenfolge.
+  // HomeDarts wechselt den Anwerfer jedes Leg, deshalb beginnt Spieler (gespielte Legs % Spielerzahl).
   _dartCount(p, a, cur) {
-    const start = Number(p.start ?? a.start), rem = Number(p.remaining), avg = Number(p.average);
-    if (avg > 0 && !isNaN(start) && !isNaN(rem)) return Math.round((3 * (start - rem)) / avg);
     const round = Number(a.round) || 1;
-    if (p.player === cur) return (round - 1) * 3 + (a.visit || []).length;
-    return (p.player < cur ? round : round - 1) * 3;
+    if (p.player === cur) {
+      if (a.darts != null && !isNaN(Number(a.darts))) return Number(a.darts);
+      return (round - 1) * 3 + (a.visit || []).length;
+    }
+    const sc = a.scores || [];
+    const n = sc.length || 1;
+    const played = sc.reduce((t, x) => t + (Number(x.match_legs ?? x.legs) || 0), 0);
+    const starter = played % n;
+    const idx = sc.findIndex((x) => x.player === p.player), ci = sc.findIndex((x) => x.player === cur);
+    if (idx < 0 || ci < 0) return (round - 1) * 3;
+    const rel = (idx - starter + n) % n, crel = (ci - starter + n) % n;
+    return (rel < crel ? round : round - 1) * 3;
   }
+
   // Checkout-Weg: bei Straight/Master Out selbst gerechnet, sonst der von HomeDarts
   _route(a, pl, fallback) {
     const om = a.out_mode || (a.double_out ? "double" : "straight");
