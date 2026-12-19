@@ -1,5 +1,5 @@
 // Darts TV Card – Vollbild-Darts-Seite für Home Assistant (HomeDarts), bedienbar mit der Fire-TV-Fernbedienung.
-const DTV_VERSION = "1.8.0";
+const DTV_VERSION = "1.8.1";
 const DTV_W = 1920, DTV_H = 1080;
 const E = {
   game: "select.autodarts_board_ubungsspiel",
@@ -292,7 +292,7 @@ class DartsTvCard extends HTMLElement {
          ${x01 && co ? `<section class="card co"><span>Checkout für ${esc(scores[cur - 1] ? scores[cur - 1].remaining : "")}</span><b>${esc(Array.isArray(co) ? co.join(" · ") : co)}</b></section>` : ""}`;
     return `${this._head(mlabel + (x01 ? " · " + (a.out_mode === "straight" ? "Straight Out" : a.out_mode === "master" ? "Master Out" : "Double Out") : ""), sub)}
       <div class="pgrid${two ? " two" : ""}" style="grid-template-columns:repeat(${Math.min(scores.length || 1, two ? Math.ceil(scores.length / 2) : 4)},1fr)">${cards}</div>
-      <div class="lower">
+      <div class="lower${two ? " two" : ""}">
         <div class="lcol">
           <section class="card"><div class="vhead"><h2>Aufnahme von ${esc(names[cur - 1] || "")}</h2><span class="muted">bisher <b class="big">${vsum}</b></span></div><div class="darts">${dartsHtml}</div></section>
           ${banner}
@@ -567,8 +567,9 @@ button,.srow,input{font-family:inherit;outline:none}
 .ptop{display:flex;justify-content:space-between;align-items:center;font-size:42px;font-weight:700}.ptop .muted{font-size:24px;font-weight:500}.ptop i{width:22px;height:22px;border-radius:50%;display:inline-block;margin-right:16px;vertical-align:middle}
 .rest{font-size:112px;font-weight:800;line-height:1;color:#B9C2CE}.pcard.act .rest{color:#fff}
 .pgrid.two .rest{font-size:72px}.pgrid.two .ptop{font-size:32px}.pgrid.two .pcard{padding:14px 22px}
-.lower{display:grid;grid-template-columns:7fr 5fr;gap:28px;flex:1;min-height:0}
+.lower{display:grid;grid-template-columns:7fr 5fr;grid-template-rows:minmax(0,1fr);gap:28px;flex:1;min-height:0}
 .lcol{display:flex;flex-direction:column;gap:20px;min-height:0}
+.lower.two .lcol{gap:14px}.lower.two .dart{height:96px}.lower.two .dart b{font-size:42px}.lower.two .dart span{font-size:18px}.lower.two .card{padding-top:14px;padding-bottom:14px}.lower.two .co b{font-size:34px}.lower.two .big{font-size:32px}
 .vhead{display:flex;justify-content:space-between;align-items:baseline}.big{font-size:40px;color:#E8ECF1}
 .darts{display:grid;grid-template-columns:repeat(3,1fr);gap:16px}
 .dart{height:140px;border-radius:20px;background:#1D232C;border:1px solid #2A323D;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px}
@@ -578,7 +579,7 @@ button,.srow,input{font-family:inherit;outline:none}
 .win{background:#1F2A22;border-color:#4CC38A}.win h2{font-size:44px;margin-bottom:6px}
 .winfo{margin:0 0 18px;font-size:28px;color:#C9D1DB}.winfo b{color:#fff;font-size:34px}
 .ctrl{display:flex;gap:16px}.ctrl .btn{flex:1}.ctrl.bottom{margin-top:auto}
-.boardcard{display:flex;align-items:center;justify-content:center}
+.boardcard{display:flex;align-items:center;justify-content:center;min-height:0;overflow:hidden}.boardcard svg{height:100%;width:auto;max-width:100%}
 .overlay{position:absolute;inset:0;background:rgba(5,7,10,.72);display:flex;align-items:center;justify-content:center;z-index:5}
 .menu{background:#171C23;border:1px solid #2A323D;border-radius:28px;padding:36px;width:640px;display:flex;flex-direction:column;gap:16px}
 `;
