@@ -1,5 +1,5 @@
 // Darts TV Card – Vollbild-Darts-Seite für Home Assistant (HomeDarts), bedienbar mit der Fire-TV-Fernbedienung.
-const DTV_VERSION = "2.10.0";
+const DTV_VERSION = "2.10.1";
 const TTS_ENGINE = "tts.home_assistant_cloud";
 const DTV_W = 1920, DTV_H = 1080;
 const E = {
@@ -175,14 +175,14 @@ class DartsTvCard extends HTMLElement {
       const match = a.winner != null || (now.sum && now.sum !== prev.sum) || (sets > 1 ? Number(wp.sets) >= sets : Number(wp.legs) >= need) || (need === 1 && sets === 1);
       this._legSaidAt = Date.now();
       if (match) this._sayLater(`Herzlichen Glückwunsch${wn ? ", " + wn : ""}! Du hast das Spiel gewonnen`, 1500);
-      else this._sayLater(`Glückwunsch${wn ? ", " + wn : ""}! Leg gewonnen${a.darts ? " mit " + a.darts + " Darts" : ""}`, 1500);
+      else this._sayLater(`Glückwunsch${wn ? ", " + wn : ""}! Spiel gewonnen${a.darts ? " mit " + a.darts + " Darts" : ""}`, 1500);
       return;
     }
     if (now.leg && prev.leg && now.leg !== prev.leg && !(this._legSaidAt && Date.now() - this._legSaidAt < 30000)) {
       const l = (a.legs || [])[0] || {};
       this._snd.win();
       this._legSaidAt = Date.now();
-      this._sayLater(`Glückwunsch${l.name ? ", " + l.name : ""}! Leg gewonnen${l.darts ? " mit " + l.darts + " Darts" : ""}`, 1500);
+      this._sayLater(`Glückwunsch${l.name ? ", " + l.name : ""}! Spiel gewonnen${l.darts ? " mit " + l.darts + " Darts" : ""}`, 1500);
       return;
     }
     if (now.bust && !prev.bust) { this._snd.bust(); this._visitSaid = true; this._sayLater("Überworfen"); return; }
