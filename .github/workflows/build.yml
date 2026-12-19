@@ -3,6 +3,12 @@ name: APK bauen
 on:
   push:
     branches: [ main ]
+    # Nur bauen, wenn sich die App selbst ändert, nicht bei Änderungen an der Darts-Karte oder am README
+    paths:
+      - 'app/**'
+      - '*.gradle.kts'
+      - 'gradle.properties'
+      - '.github/workflows/**'
   workflow_dispatch:
 
 permissions:
