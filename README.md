@@ -16,7 +16,7 @@ Vollbild-Darts für den Fire TV: zeigt die Darts-Seite aus Home Assistant (HomeD
 | OK | auswählen / starten | Knopf auslösen |
 | Play/Pause | – | nächster Spieler |
 | Zurück | – | Hauptmenü (Spiel läuft weiter) / Menü schließen; zweimal schnell hintereinander schließt die App |
-| – | – | Nach dem 3. Dart sagt die App die Summe der Aufnahme auf Deutsch an („Ton aus“ schaltet auch die Ansage ab) |
+| – | – | Nach dem 3. Dart sagt die App die Summe der Aufnahme auf Deutsch an („Sprache aus“ oben schaltet die Ansagen ab, die Töne bleiben) |
 | – | – | Nach dem Ziehen der Pfeile sagt die App an, wer dran ist („Tom, du bist dran“). Kann er auschecken, sagt sie auch den Weg an („Kris, du brauchst noch 144 Punkte: Triple 20, Triple 20, Triple 8“). Die Karte rechnet den kürzesten Weg für den gespielten Out-Modus selbst (Straight bis 180, Double bis 170, Master bis 180). |
 | – | – | Bei einem gewonnenen Leg und beim Spielgewinn gratuliert die Stimme („Glückwunsch, Kris! Spiel gewonnen mit 27 Darts“), einmal pro Sieg |
 | Menü | – | Spielmenü (Erkennung zurücksetzen, neues Match, Spiel beenden) |

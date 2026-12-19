@@ -1,5 +1,5 @@
 // Darts TV Card – Vollbild-Darts-Seite für Home Assistant (HomeDarts), bedienbar mit der Fire-TV-Fernbedienung.
-const DTV_VERSION = "2.10.1";
+const DTV_VERSION = "2.11.0";
 const TTS_ENGINE = "tts.home_assistant_cloud";
 const DTV_W = 1920, DTV_H = 1080;
 const E = {
@@ -138,8 +138,11 @@ class DartsTvCard extends HTMLElement {
   connectedCallback() {
     window.addEventListener("keydown", this._onKey, true);
     window.addEventListener("resize", this._onResize);
+    clearInterval(this._watchT);
+    this._watchT = setInterval(() => this._watchdog(), 1000);
   }
   disconnectedCallback() {
+    clearInterval(this._watchT);
     window.removeEventListener("keydown", this._onKey, true);
     window.removeEventListener("resize", this._onResize);
   }
@@ -155,6 +158,38 @@ class DartsTvCard extends HTMLElement {
       this._tkTimer = setTimeout(() => this._render(), 6500);
     } else if (!tk && this._tkSince) { this._tkSince = 0; clearTimeout(this._tkTimer); }
     if (sig !== this._sig) { this._sig = sig; this._sounds(); this._render(); }
+  }
+
+  // ---------- Selbstheilung: Erkennung hängt nach dem Spielerwechsel in der Entnahme ----------
+  // HomeDarts hat die Entnahme schon abgeschlossen (neue Aufnahme ist leer), die Erkennung meldet aber weiter
+  // "Pfeile ziehen" bzw. "Pfeile werden gezogen" und nimmt keine Würfe an. Nach 8 s wird sie zurückgesetzt.
+  _watchdog() {
+    if (!this._hass) return;
+    const game = (this._st(E.game) || {}).state || "off";
+    const st = (this._st(E.status) || {}).state;
+    const a = (this._st(E.score) || {}).attributes || {};
+    const hang = game !== "off" && !(a.won || a.winner) && (st === "takeout" || st === "takeout_in_progress") && !(a.visit || []).length;
+    const now = Date.now();
+    if (!hang) {
+      if (this._hangSince) { this._hangSince = 0; this._hangResets = 0; this._render(); }
+      return;
+    }
+    if (!this._hangSince) { this._hangSince = now; this._hangResets = 0; this._hangLast = 0; }
+    const age = now - this._hangSince;
+    if (age >= 8000 && (this._hangResets || 0) < 3 && now - (this._hangLast || 0) > 10000) {
+      this._hangResets = (this._hangResets || 0) + 1;
+      this._hangLast = now;
+      this._call("button", "press", { entity_id: E.reset });
+    }
+    if (age >= 3000) this._render();
+  }
+  _hangHtml() {
+    if (!this._hangSince) return "";
+    const age = Date.now() - this._hangSince;
+    if (age < 3000) return "";
+    if (!this._hangResets) return `<section class="card hang">Die Erkennung hängt noch beim Pfeile-Ziehen.<br><small>Sie wird in ${Math.max(1, Math.ceil((8000 - age) / 1000))} s automatisch zurückgesetzt – bitte nicht weiterschalten.</small></section>`;
+    if (this._hangResets < 3) return `<section class="card hang">Erkennung wird zurückgesetzt …<br><small>Gleich geht es weiter. Steckt noch ein Pfeil oder steht jemand vor der Scheibe?</small></section>`;
+    return `<section class="card hang">Die Erkennung hängt weiter.<br><small>Bitte prüfen, ob noch ein Pfeil steckt, und oben auf den Status-Knopf drücken.</small></section>`;
   }
 
   // ---------- Töne bei Ereignissen ----------
@@ -254,7 +289,7 @@ class DartsTvCard extends HTMLElement {
   // Ansagen laufen nacheinander, keine schneidet die vorige ab
   _sayLater(text, wait) { setTimeout(() => this._say(text), wait || 650); }
   _say(text, force) {
-    if (this._setup.mute && !force) return;
+    if ((this._setup.mute || this._setup.speech === false) && !force) return;
     const job = () => this._sayHa(text, true).catch((e) => {
       this._ttsErr = String((e && (e.message || e.body && e.body.message)) || e);
       this._sayLocal(text);
@@ -327,7 +362,8 @@ class DartsTvCard extends HTMLElement {
     let s = null;
     try { s = JSON.parse(localStorage.getItem("darts-tv-setup") || "null"); } catch (e) { s = null; }
     if (s && !s.sv) { s.in = "straight"; s.out = "straight"; }
-    return Object.assign({ mute: false, players: ["Kris"], mode: "501", legs: 3, sets: 1, in: "straight", out: "straight", bull: "25_50", rounds: 0, bot: 0, bullOff: false }, s || {}, { sv: 2 });
+    if (s && (s.sv || 0) < 3) { s.mute = false; s.speech = true; }
+    return Object.assign({ mute: false, speech: true, players: ["Kris"], mode: "501", legs: 3, sets: 1, in: "straight", out: "straight", bull: "25_50", rounds: 0, bot: 0, bullOff: false }, s || {}, { sv: 3 });
   }
   _saveSetup() { try { localStorage.setItem("darts-tv-setup", JSON.stringify(this._setup)); } catch (e) { /* egal */ } }
 
@@ -367,7 +403,7 @@ class DartsTvCard extends HTMLElement {
     return `<div class="head"><div class="title"><svg width="48" height="48" viewBox="0 0 36 36" aria-hidden="true"><circle cx="18" cy="18" r="16" fill="none" stroke="#F2A341" stroke-width="2.5"/><circle cx="18" cy="18" r="9" fill="none" stroke="#5AA9E6" stroke-width="2.5"/><circle cx="18" cy="18" r="2.5" fill="#F2A341"/></svg><h1>${esc(title)}</h1>${sub ? `<span class="sub">${esc(sub)}</span>` : ""}</div>
       <div class="hright"><button class="pill" data-nav="status" data-act="statusfix" aria-label="Erkennung zurücksetzen"><i style="background:${ok ? "#4CC38A" : stS === "error" ? "#F27474" : "#E6A23C"}"></i>${esc(this._fixing && Date.now() - this._fixing < 4000 ? "Setze zurück …" : STATUS_TXT[stS] || stS || "–")}<b>↻</b></button>
       <button class="btn small" data-nav="reload" data-act="reload" aria-label="Seite neu laden">↻ Neu laden</button>
-      <button class="btn small" data-nav="snd" data-act="mute">${this._setup.mute ? "Ton an" : "Ton aus"}</button>
+      <button class="btn small" data-nav="snd" data-act="speech">Sprache ${this._setup.speech === false ? "an" : "aus"}</button>
       <button class="btn small" data-nav="ring" data-act="ring">LED-Ring ${ring ? "aus" : "an"}</button></div></div>`;
   }
 
@@ -475,7 +511,8 @@ class DartsTvCard extends HTMLElement {
         <div class="lcol">
           <section class="card"><div class="vhead"><h2>Aufnahme von ${esc(names[cur - 1] || "")}</h2><span class="muted">bisher <b class="big">${vsum}</b></span></div><div class="darts">${dartsHtml}</div></section>
           ${banner}
-          ${this._tkSince && Date.now() - this._tkSince > 6000 && !win
+          ${this._hangHtml()}
+          ${this._tkSince && Date.now() - this._tkSince > 6000 && !win && !this._hangSince
             ? `<button class="btn takeout" data-nav="takeout" data-act="takeout">✓ Pfeile gezogen – weiter</button>` : ""}
           <div class="ctrl bottom">
             <button class="btn" data-nav="undo" data-act="undo">↶ Aufnahme zurück</button>
@@ -608,7 +645,7 @@ class DartsTvCard extends HTMLElement {
     if (act === "addp" && s.players.length < 8) { s.players.push(el.dataset.name || "Spieler " + (s.players.length + 1)); this._focusId = el.dataset.name ? "addp" : "pn" + (s.players.length - 1); }
     if (act === "mode") { s.mode = el.dataset.v; this._focusId = "m_" + s.mode; }
     if (act === "reload") { window.location.reload(); return; }
-    if (act === "mute") { this._setup.mute = !this._setup.mute; this._focusId = "snd"; if (!this._setup.mute) this._snd.next(); }
+    if (act === "speech") { this._setup.speech = this._setup.speech === false; this._focusId = "snd"; if (this._setup.speech) this._say("Sprache an"); }
     if (act === "ring") { this._call("switch", "toggle", { entity_id: E.ring }); return; }
     if (act === "start") { await this._start(); return; }
     if (act === "appupd") {
@@ -625,7 +662,7 @@ class DartsTvCard extends HTMLElement {
       this._sayStatus = "Teste Ansage über Home Assistant Cloud …";
       this._render();
       this._sayHa("Ansage-Test. Einhundertachtzig!").then(() => {
-        this._sayStatus = "Ansage läuft über Home Assistant Cloud (Deutsch)" + (this._setup.mute ? " · Ton ist aus, im Spiel bleibt es still" : "");
+        this._sayStatus = "Ansage läuft über Home Assistant Cloud (Deutsch)" + (this._setup.speech === false ? " · Sprache ist aus, im Spiel bleibt es still" : "");
       }).catch((e) => {
         let app = "";
         try { app = window.DartsTV && window.DartsTV.status ? " · App: " + window.DartsTV.status() : ""; } catch (x) { /* egal */ }
@@ -813,6 +850,7 @@ button,.srow,input{font-family:inherit;outline:none}
 .dart{height:140px;border-radius:20px;background:#1D232C;border:1px solid #2A323D;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px}
 .dart b{font-size:56px;font-weight:800}.dart span{font-size:22px;color:#9AA5B3}.dart.empty{background:#14181E}.dart.empty b{color:#5C6673}
 .co{display:flex;justify-content:space-between;align-items:center;border-color:#F2A341;background:#1F2630;font-size:24px;color:#C9D1DB}.co b{font-size:44px;color:#F2A341;letter-spacing:1px}
+.hang{background:#3A2E1A;border-color:#E6A23C;font-size:30px;font-weight:800;text-align:center;color:#F5D7A1}.hang small{font-size:22px;font-weight:500;color:#C9D1DB}
 .bust{background:#3A1E22;border-color:#8A2E33;font-size:34px;font-weight:800;text-align:center}
 .win{background:#1F2A22;border-color:#4CC38A}.win h2{font-size:44px;margin-bottom:6px}
 .winfo{margin:0 0 18px;font-size:28px;color:#C9D1DB}.winfo b{color:#fff;font-size:34px}
