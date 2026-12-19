@@ -1,5 +1,5 @@
 // Darts TV Card – Vollbild-Darts-Seite für Home Assistant (HomeDarts), bedienbar mit der Fire-TV-Fernbedienung.
-const DTV_VERSION = "2.4.1";
+const DTV_VERSION = "2.5.0";
 const TTS_ENGINE = "tts.home_assistant_cloud";
 const DTV_W = 1920, DTV_H = 1080;
 const E = {
@@ -161,12 +161,26 @@ class DartsTvCard extends HTMLElement {
   _sounds() {
     const game = (this._st(E.game) || {}).state || "off";
     const a = (this._st(E.score) || {}).attributes || {};
-    const now = { game, player: a.player, visit: (a.visit || []).slice(), win: !!(a.won || a.winner), bust: !!a.bust, round: a.round };
+    const now = { game, player: a.player, visit: (a.visit || []).slice(), win: !!(a.won || a.winner), bust: !!a.bust, round: a.round, leg: ((a.legs || [])[0] || {}).ended || null };
     const prev = this._prev;
     this._prev = now;
     this._trackLast(prev, now, a);
     if (!prev || game === "off" || prev.game !== game || this._setup.mute) return;
-    if (now.win && !prev.win) { this._snd.win(); return; }
+    if (now.win && !prev.win) {
+      this._snd.win();
+      const wn = this._winnerName(a);
+      this._sayLater(`Herzlichen Glückwunsch${wn ? ", " + wn : ""}! Du hast das Spiel gewonnen`, 1500);
+      return;
+    }
+    if (now.leg && prev.leg && now.leg !== prev.leg) {
+      const l = (a.legs || [])[0] || {};
+      const sc = (a.scores || []);
+      let stand = "";
+      if (sc.length === 2) stand = `. Es steht ${sc[0].legs ?? 0} zu ${sc[1].legs ?? 0}`;
+      this._snd.win();
+      this._sayLater(`Glückwunsch${l.name ? ", " + l.name : ""}! Leg gewonnen${l.darts ? " mit " + l.darts + " Darts" : ""}${stand}`, 1500);
+      return;
+    }
     if (now.bust && !prev.bust) { this._snd.bust(); this._sayLater("Überworfen"); return; }
     if (now.player !== prev.player) { this._snd.next(); this._sayRoute(a, now.player); return; }
     if (now.visit.length > prev.visit.length) {
@@ -184,6 +198,16 @@ class DartsTvCard extends HTMLElement {
   }
 
   // ---------- Ansage (über die App, sonst über den Browser) ----------
+  _winnerName(a) {
+    const w = a.winner, sc = a.scores || [];
+    let p = null;
+    if (w && typeof w === "object") p = sc.find((x) => x.player === w.player) || w;
+    else if (/^\d+$/.test(String(w))) p = sc.find((x) => x.player === Number(w));
+    else if (w) return String(w);
+    if (!p) p = sc.find((x) => Number(x.remaining) === 0) || sc.find((x) => x.player === a.player);
+    if (!p) return "";
+    return p.name || this._setup.players[(p.player || 1) - 1] || "";
+  }
   _sayRoute(a, pl) {
     if (!this._isX01(a.game ?? (this._st(E.game) || {}).state)) return;
     const coSt = (this._st(E.checkout) || {}).state;
