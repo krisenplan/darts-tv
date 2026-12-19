@@ -34,6 +34,7 @@ import android.widget.TextView
  * Steuerkreuz -> Pfeiltasten, OK -> Enter (macht die WebView selbst)
  * Zurück      -> "Escape" (Hauptmenü / Menü schließen)
  * Ansagen     -> die Seite ruft DartsTV.speak("…") auf, die App spricht es auf Deutsch
+ * Updates     -> beim Start und über DartsTV.checkUpdate() aus dem GitHub-Release "latest"
  * Play/Pause  -> "MediaPlayPause" (nächster Spieler)
  * Menü        -> "ContextMenu" (Spielmenü), lange drücken -> Adresse ändern
  * Zurückspulen -> Seite neu laden; nach mehr als 30 s im Hintergrund lädt die App beim Öffnen von selbst neu
@@ -56,6 +57,7 @@ class MainActivity : Activity() {
     private var tts: TextToSpeech? = null
     private var ttsReady = false
     private var ttsStatus = "Sprachausgabe startet …"
+    private val updater by lazy { Updater(this) }
     private val prefs by lazy { getSharedPreferences("dartstv", Context.MODE_PRIVATE) }
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -114,9 +116,13 @@ class MainActivity : Activity() {
         CookieManager.getInstance().setAcceptCookie(true)
         val url = prefs.getString("url", null)?.takeIf { it.isNotBlank() } ?: DEFAULT_URL
         web.loadUrl(url)
+
+        // Kurz nach dem Start still nach einem App-Update schauen
+        main.postDelayed({ updater.check(manual = false) }, 8000)
     }
 
     override fun onDestroy() {
+        updater.release()
         stopDiscovery()
         tts?.shutdown()
         super.onDestroy()
@@ -308,5 +314,14 @@ class MainActivity : Activity() {
 
         @JavascriptInterface
         fun status(): String = ttsStatus
+
+        @JavascriptInterface
+        fun appBuild(): Int = updater.installedBuild
+
+        @JavascriptInterface
+        fun updateStatus(): String = updater.status
+
+        @JavascriptInterface
+        fun checkUpdate() { main.post { updater.check(manual = true) } }
     }
 }

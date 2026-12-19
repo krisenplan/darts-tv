@@ -29,3 +29,7 @@ Die App lädt die Seite außerdem von selbst neu, wenn sie länger als 30 Sekund
 ## Start und Anmeldung
 
 Beim ersten Start sucht die App Home Assistant selbst im Heimnetz (Zeroconf). Ändert sich die IP-Adresse, sucht sie beim nächsten Start neu. Bei der Anmeldung „Angemeldet bleiben“ anhaken, dann bleibt die App eingeloggt. Ab Build 10 ist die App immer mit demselben Schlüssel signiert, Updates lassen sich deshalb einfach drüberinstallieren.
+
+## Updates
+
+Die App schaut beim Start nach, ob im Release „latest“ ein neuerer Build liegt, und fragt dann, ob sie ihn installieren soll. Von Hand geht das im Hauptmenü über „⬇ App-Update“. Beim ersten Update fragt der Fire TV einmal, ob Darts TV Apps installieren darf; die Installation selbst bestätigt man jedes Mal mit OK.

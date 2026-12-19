@@ -1,5 +1,5 @@
 // Darts TV Card – Vollbild-Darts-Seite für Home Assistant (HomeDarts), bedienbar mit der Fire-TV-Fernbedienung.
-const DTV_VERSION = "2.8.1";
+const DTV_VERSION = "2.9.0";
 const TTS_ENGINE = "tts.home_assistant_cloud";
 const DTV_W = 1920, DTV_H = 1080;
 const E = {
@@ -212,6 +212,7 @@ class DartsTvCard extends HTMLElement {
   }
 
   // ---------- Ansage (über die App, sonst über den Browser) ----------
+  _hasUpdater() { try { return !!(window.DartsTV && window.DartsTV.checkUpdate); } catch (e) { return false; } }
   _winnerName(a) {
     const w = a.winner, sc = a.scores || [];
     let p = null;
@@ -395,7 +396,7 @@ class DartsTvCard extends HTMLElement {
           ${profBtns ? `<div class="chips">${profBtns}</div>` : ""}
         </section>
         <section class="card right"><h2>Spielmodus</h2><div class="chips">${modes}</div>
-          <h2 style="margin-top:28px">Einstellungen <span class="hint">◀ ▶ ändert den Wert</span><button class="chip saytest" data-nav="saytest" data-act="saytest">🔊 Ansage testen</button></h2>${this._sayStatus ? `<p class="hint saystat">${esc(this._sayStatus)}</p>` : ""}<div class="sgrid">${rows}</div>
+          <h2 style="margin-top:28px">Einstellungen <span class="hint">◀ ▶ ändert den Wert</span><button class="chip saytest" data-nav="saytest" data-act="saytest">🔊 Ansage testen</button>${this._hasUpdater() ? `<button class="chip saytest" data-nav="appupd" data-act="appupd">⬇ App-Update</button>` : ""}</h2>${this._sayStatus ? `<p class="hint saystat">${esc(this._sayStatus)}</p>` : ""}<div class="sgrid">${rows}</div>
           ${running ? `<button class="btn resume" data-nav="resume" data-act="resume">▶ Laufendes Spiel fortsetzen</button>` : ""}
           <button class="btn start" data-nav="start" data-act="start">${esc(sum)} – ${running ? "neu starten" : "starten"}</button>
         </section>
@@ -599,6 +600,15 @@ class DartsTvCard extends HTMLElement {
     if (act === "mute") { this._setup.mute = !this._setup.mute; this._focusId = "snd"; if (!this._setup.mute) this._snd.next(); }
     if (act === "ring") { this._call("switch", "toggle", { entity_id: E.ring }); return; }
     if (act === "start") { await this._start(); return; }
+    if (act === "appupd") {
+      this._focusId = "appupd";
+      try { window.DartsTV.checkUpdate(); } catch (e) { /* egal */ }
+      let b = ""; try { b = " · installiert: Build " + window.DartsTV.appBuild(); } catch (e) { /* egal */ }
+      this._sayStatus = "Suche App-Update …" + b;
+      this._render();
+      setTimeout(() => { try { this._sayStatus = window.DartsTV.updateStatus() + b; } catch (e) { /* egal */ } this._render(); }, 3000);
+      return;
+    }
     if (act === "saytest") {
       this._focusId = "saytest";
       this._sayStatus = "Teste Ansage über Home Assistant Cloud …";
