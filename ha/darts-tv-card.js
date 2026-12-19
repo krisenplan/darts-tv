@@ -1,5 +1,5 @@
 // Darts TV Card – Vollbild-Darts-Seite für Home Assistant (HomeDarts), bedienbar mit der Fire-TV-Fernbedienung.
-const DTV_VERSION = "2.4.0";
+const DTV_VERSION = "2.4.1";
 const TTS_ENGINE = "tts.home_assistant_cloud";
 const DTV_W = 1920, DTV_H = 1080;
 const E = {
@@ -114,7 +114,7 @@ function dtvSayDart(d) {
   if (d === "S25") return "Single Bull";
   const m = /^([SDT])(\d+)$/.exec(d);
   if (!m) return d;
-  return ({ S: "", D: "Doppel ", T: "Triple " })[m[1]] + m[2];
+  return ({ S: "Single ", D: "Doppel ", T: "Triple " })[m[1]] + m[2];
 }
 
 class DartsTvCard extends HTMLElement {
@@ -193,7 +193,8 @@ class DartsTvCard extends HTMLElement {
     const p = (a.scores || []).find((x) => x.player === pl) || {};
     const name = p.name || this._setup.players[pl - 1] || "";
     const parts = (Array.isArray(route) ? route : String(route).split(/\s+/)).filter(Boolean).map(dtvSayDart);
-    this._sayLater(`${name ? name + ", " : ""}du brauchst ${p.remaining}. ${parts.join(", ")}.`, 1100);
+    const rest = Number(p.remaining) === 1 ? "einen Punkt" : `${p.remaining} Punkte`;
+    this._sayLater(`${name ? name + ", " : ""}du brauchst noch ${rest}: ${parts.join(", ")}`, 1100);
   }
   _sayLater(text, wait) { clearTimeout(this._sayT); this._sayT = setTimeout(() => this._say(text), wait || 650); }
   _say(text, force) {
