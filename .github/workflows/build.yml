@@ -39,4 +39,6 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           gh release delete latest --yes --cleanup-tag || true
-          gh release create latest darts-tv.apk --title "Darts TV (Build ${{ github.run_number }})" --notes "Automatisch gebaut aus ${{ github.sha }}" --latest
+          gh release create latest darts-tv.apk --title "Darts TV (Build ${{ github.run_number }})" --notes "Automatisch gebaut aus ${{ github.sha }}" --latest --target ${{ github.sha }}
+          # Sicherheitshalber veröffentlichen, falls GitHub den Release als Entwurf angelegt hat
+          gh release edit latest --draft=false --latest
