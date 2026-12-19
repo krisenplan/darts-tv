@@ -1,7 +1,6 @@
 import cairocffi as cairo
 def ic(S,path):
-    s=cairo.ImageSurface(cairo.FORMAT_RGB24,S,S); c=cairo.Context(s); k=S/36
-    c.set_source_rgb(0x11/255,0x15/255,0x1B/255); c.paint()
+    s=cairo.ImageSurface(cairo.FORMAT_ARGB32,S,S); c=cairo.Context(s); k=S/36
     c.set_line_width(2.5*k)
     c.arc(18*k,18*k,14*k,0,6.2832); c.set_source_rgb(0xF2/255,0xA3/255,0x41/255); c.stroke()
     c.arc(18*k,18*k,8*k,0,6.2832); c.set_source_rgb(0x5A/255,0xA9/255,0xE6/255); c.stroke()
