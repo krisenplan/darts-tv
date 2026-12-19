@@ -1,5 +1,6 @@
 // Darts TV Card – Vollbild-Darts-Seite für Home Assistant (HomeDarts), bedienbar mit der Fire-TV-Fernbedienung.
-const DTV_VERSION = "2.3.0";
+const DTV_VERSION = "2.4.0";
+const TTS_ENGINE = "tts.home_assistant_cloud";
 const DTV_W = 1920, DTV_H = 1080;
 const E = {
   game: "select.autodarts_board_ubungsspiel",
@@ -197,8 +198,30 @@ class DartsTvCard extends HTMLElement {
   _sayLater(text, wait) { clearTimeout(this._sayT); this._sayT = setTimeout(() => this._say(text), wait || 650); }
   _say(text, force) {
     if (this._setup.mute && !force) return;
+    this._sayHa(text).catch((e) => {
+      this._ttsErr = String((e && (e.message || e.body && e.body.message)) || e);
+      this._sayLocal(text);
+    });
+  }
+  // Ansage über Home Assistant Cloud (deutsche Stimme), abgespielt in der Seite
+  async _sayHa(text) {
+    if (!this._hass || !this._hass.callApi) throw new Error("kein Home Assistant");
+    if (!this._ttsCache) this._ttsCache = new Map();
+    let src = this._ttsCache.get(text);
+    if (!src) {
+      const r = await this._hass.callApi("POST", "tts_get_url", { engine_id: TTS_ENGINE, message: text, language: "de-DE" });
+      src = r.path || r.url;
+      if (!src) throw new Error("keine Audio-Adresse");
+      this._ttsCache.set(text, src);
+    }
+    if (this._audio) { try { this._audio.pause(); } catch (e) { /* egal */ } }
+    this._audio = new Audio(src);
+    await this._audio.play();
+    this._ttsErr = null;
+  }
+  _sayLocal(text) {
     try {
-      if (window.DartsTV && window.DartsTV.speak) { window.DartsTV.speak(text); return; }
+      if (window.DartsTV && window.DartsTV.speak && (!window.DartsTV.ready || window.DartsTV.ready())) { window.DartsTV.speak(text); return; }
       if (window.speechSynthesis) {
         const u = new SpeechSynthesisUtterance(text);
         u.lang = "de-DE";
@@ -207,6 +230,7 @@ class DartsTvCard extends HTMLElement {
       }
     } catch (e) { /* keine Sprachausgabe */ }
   }
+
 
   // ---------- Letzten Zug je Spieler merken ----------
   _trackLast(prev, now, a) {
@@ -502,11 +526,18 @@ class DartsTvCard extends HTMLElement {
     if (act === "ring") { this._call("switch", "toggle", { entity_id: E.ring }); return; }
     if (act === "start") { await this._start(); return; }
     if (act === "saytest") {
-      let st;
-      try { st = window.DartsTV && window.DartsTV.status ? window.DartsTV.status() : window.DartsTV ? "App-Sprachausgabe (alte App-Version)" : window.speechSynthesis ? "Browser-Sprachausgabe" : "Keine Sprachausgabe gefunden – bitte die neue App installieren"; } catch (e) { st = "Fehler: " + e; }
-      this._sayStatus = st + (this._setup.mute ? " · Ton ist aus" : "");
-      this._say("Ansage-Test. Einhundertachtzig!", true);
-      this._focusId = "saytest"; this._render(); return;
+      this._focusId = "saytest";
+      this._sayStatus = "Teste Ansage über Home Assistant Cloud …";
+      this._render();
+      this._sayHa("Ansage-Test. Einhundertachtzig!").then(() => {
+        this._sayStatus = "Ansage läuft über Home Assistant Cloud (Deutsch)" + (this._setup.mute ? " · Ton ist aus, im Spiel bleibt es still" : "");
+      }).catch((e) => {
+        let app = "";
+        try { app = window.DartsTV && window.DartsTV.status ? " · App: " + window.DartsTV.status() : ""; } catch (x) { /* egal */ }
+        this._sayStatus = "Home Assistant Cloud: " + String((e && (e.message || e.body && e.body.message)) || e) + app;
+        this._sayLocal("Ansage-Test. Einhundertachtzig!");
+      }).finally(() => this._render());
+      return;
     }
     if (act === "resume") { this._home = false; this._menu = false; this._focusId = "next"; this._render(); return; }
     if (act === "statusfix") {
