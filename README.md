@@ -17,7 +17,7 @@ Vollbild-Darts für den Fire TV: zeigt die Darts-Seite aus Home Assistant (HomeD
 | Play/Pause | – | nächster Spieler |
 | Zurück | – | Hauptmenü (Spiel läuft weiter) / Menü schließen |
 | – | – | Nach dem 3. Dart sagt die App die Summe der Aufnahme auf Deutsch an („Ton aus“ schaltet auch die Ansage ab) |
-| – | – | Wenn ein Spieler dran ist und auschecken kann, sagt die App den Weg an („Kris, du brauchst 144. Triple 20, Triple 20, Triple 8.“). Bei Straight/Master Out rechnet die Karte den kürzesten Weg selbst. |
+| – | – | Wenn ein Spieler dran ist und auschecken kann, sagt die App den Weg an („Kris, du brauchst 144. Triple 20, Triple 20, Triple 8.“). Die Karte rechnet den kürzesten Weg für den gespielten Out-Modus selbst (Straight bis 180, Double bis 170, Master bis 180). |
 | Menü | – | Spielmenü (Erkennung zurücksetzen, neues Match, Spiel beenden) |
 | Menü lange drücken | Adresse von Home Assistant ändern | |
 | Zurückspulen ⏪ | Seite neu laden | Seite neu laden |
