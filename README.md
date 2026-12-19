@@ -16,6 +16,7 @@ Vollbild-Darts für den Fire TV: zeigt die Darts-Seite aus Home Assistant (HomeD
 | OK | auswählen / starten | Knopf auslösen |
 | Play/Pause | – | nächster Spieler |
 | Zurück | – | Hauptmenü (Spiel läuft weiter) / Menü schließen |
+| – | – | Nach dem 3. Dart sagt die App die Summe der Aufnahme auf Deutsch an („Ton aus“ schaltet auch die Ansage ab) |
 | Menü | – | Spielmenü (Erkennung zurücksetzen, neues Match, Spiel beenden) |
 | Menü lange drücken | Adresse von Home Assistant ändern | |
 | Zurückspulen ⏪ | Seite neu laden | Seite neu laden |

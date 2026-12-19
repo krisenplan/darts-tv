@@ -1,5 +1,5 @@
 // Darts TV Card – Vollbild-Darts-Seite für Home Assistant (HomeDarts), bedienbar mit der Fire-TV-Fernbedienung.
-const DTV_VERSION = "1.9.0";
+const DTV_VERSION = "2.0.0";
 const DTV_W = 1920, DTV_H = 1080;
 const E = {
   game: "select.autodarts_board_ubungsspiel",
@@ -118,7 +118,7 @@ class DartsTvCard extends HTMLElement {
     this._trackLast(prev, now, a);
     if (!prev || game === "off" || prev.game !== game || this._setup.mute) return;
     if (now.win && !prev.win) { this._snd.win(); return; }
-    if (now.bust && !prev.bust) { this._snd.bust(); return; }
+    if (now.bust && !prev.bust) { this._snd.bust(); this._sayLater("Überworfen"); return; }
     if (now.player !== prev.player) { this._snd.next(); return; }
     if (now.visit.length > prev.visit.length) {
       const d = String(now.visit[now.visit.length - 1] || "").toUpperCase();
@@ -127,7 +127,26 @@ class DartsTvCard extends HTMLElement {
       else if (d.startsWith("T")) this._snd.triple();
       else if (d.startsWith("D")) this._snd.double();
       else this._snd.hit();
+      if (now.visit.length === 3 && prev.visit.length < 3 && !now.bust) {
+        const sum = now.visit.reduce((t, x) => t + this._pts(x), 0);
+        this._sayLater(sum === 180 ? "Einhundertachtzig!" : sum === 0 ? "Keine Punkte" : String(sum));
+      }
     }
+  }
+
+  // ---------- Ansage (über die App, sonst über den Browser) ----------
+  _sayLater(text) { clearTimeout(this._sayT); this._sayT = setTimeout(() => this._say(text), 650); }
+  _say(text) {
+    if (this._setup.mute) return;
+    try {
+      if (window.DartsTV && window.DartsTV.speak) { window.DartsTV.speak(text); return; }
+      if (window.speechSynthesis) {
+        const u = new SpeechSynthesisUtterance(text);
+        u.lang = "de-DE";
+        window.speechSynthesis.cancel();
+        window.speechSynthesis.speak(u);
+      }
+    } catch (e) { /* keine Sprachausgabe */ }
   }
 
   // ---------- Letzten Zug je Spieler merken ----------

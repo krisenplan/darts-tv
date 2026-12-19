@@ -12,6 +12,9 @@ import android.os.Looper
 import android.webkit.CookieManager
 import java.net.Inet4Address
 import android.os.Bundle
+import android.speech.tts.TextToSpeech
+import android.webkit.JavascriptInterface
+import java.util.Locale
 import android.text.InputType
 import android.view.KeyEvent
 import android.view.View
@@ -29,7 +32,8 @@ import android.widget.TextView
  * Tasten der Fire-TV-Fernbedienung an die Seite weiter.
  *
  * Steuerkreuz -> Pfeiltasten, OK -> Enter (macht die WebView selbst)
- * Zurück      -> "Escape" (Aufnahme zurück / Menü schließen)
+ * Zurück      -> "Escape" (Hauptmenü / Menü schließen)
+ * Ansagen     -> die Seite ruft DartsTV.speak("…") auf, die App spricht es auf Deutsch
  * Play/Pause  -> "MediaPlayPause" (nächster Spieler)
  * Menü        -> "ContextMenu" (Spielmenü), lange drücken -> Adresse ändern
  * Zurückspulen -> Seite neu laden; nach mehr als 30 s im Hintergrund lädt die App beim Öffnen von selbst neu
@@ -49,6 +53,8 @@ class MainActivity : Activity() {
     private var discovery: NsdManager.DiscoveryListener? = null
     private var searching = false
     private var triedDiscoveryAfterError = false
+    private var tts: TextToSpeech? = null
+    private var ttsReady = false
     private val prefs by lazy { getSharedPreferences("dartstv", Context.MODE_PRIVATE) }
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -86,6 +92,20 @@ class MainActivity : Activity() {
                 }
             }
         }
+        tts = TextToSpeech(this) { status ->
+            if (status == TextToSpeech.SUCCESS) {
+                val r = tts?.setLanguage(Locale.GERMANY)
+                ttsReady = r != TextToSpeech.LANG_MISSING_DATA && r != TextToSpeech.LANG_NOT_SUPPORTED
+            }
+        }
+        web.addJavascriptInterface(object {
+            @JavascriptInterface
+            fun speak(text: String) {
+                main.post { if (ttsReady) tts?.speak(text.take(200), TextToSpeech.QUEUE_FLUSH, null, "dtv") }
+            }
+            @JavascriptInterface
+            fun ready(): Boolean = ttsReady
+        }, "DartsTV")
         setContentView(web)
         hideSystemBars()
 
@@ -96,6 +116,7 @@ class MainActivity : Activity() {
 
     override fun onDestroy() {
         stopDiscovery()
+        tts?.shutdown()
         super.onDestroy()
     }
 
