@@ -1,5 +1,5 @@
 // Darts TV Card – Vollbild-Darts-Seite für Home Assistant (HomeDarts), bedienbar mit der Fire-TV-Fernbedienung.
-const DTV_VERSION = "1.6.1";
+const DTV_VERSION = "1.7.0";
 const DTV_W = 1920, DTV_H = 1080;
 const E = {
   game: "select.autodarts_board_ubungsspiel",
@@ -113,6 +113,7 @@ class DartsTvCard extends HTMLElement {
     const now = { game, player: a.player, visit: (a.visit || []).slice(), win: !!(a.won || a.winner), bust: !!a.bust, round: a.round };
     const prev = this._prev;
     this._prev = now;
+    this._trackLast(prev, now, a);
     if (!prev || game === "off" || prev.game !== game || this._setup.mute) return;
     if (now.win && !prev.win) { this._snd.win(); return; }
     if (now.bust && !prev.bust) { this._snd.bust(); return; }
@@ -124,6 +125,21 @@ class DartsTvCard extends HTMLElement {
       else if (d.startsWith("T")) this._snd.triple();
       else if (d.startsWith("D")) this._snd.double();
       else this._snd.hit();
+    }
+  }
+
+  // ---------- Letzten Zug je Spieler merken ----------
+  _trackLast(prev, now, a) {
+    if (!this._last) this._last = {};
+    const sc = a.scores || [];
+    const fresh = sc.length && sc.every((p) => p.start != null && Number(p.remaining) === Number(p.start));
+    if (now.game === "off" || (prev && prev.game !== now.game) || fresh) { this._last = {}; this._vbuf = null; return; }
+    if (now.visit.length) this._vbuf = { player: now.player, darts: now.visit.slice(), bust: now.bust };
+    else if (now.bust && this._vbuf) this._vbuf.bust = true;
+    if (prev && prev.player !== now.player && this._vbuf && this._vbuf.player === prev.player) {
+      const b = this._vbuf;
+      this._last[prev.player] = { darts: b.darts, sum: b.darts.reduce((t, d) => t + this._pts(d), 0), bust: b.bust || prev.bust };
+      this._vbuf = null;
     }
   }
 
@@ -230,7 +246,8 @@ class DartsTvCard extends HTMLElement {
       return `<div class="pcard${act ? " act" : ""}">
         <div class="ptop"><span><i style="background:${COLORS[i % 8]}"></i>${esc(names[i])}</span><span class="muted">Legs ${p.legs ?? 0}${a.sets_to_win > 1 ? " · Sätze " + (p.sets ?? 0) : ""}</span></div>
         <div class="rest">${esc(p.remaining ?? p.score ?? "–")}</div>
-        <div class="pstats"><span>Ø ${fmt(p.average)}</span><span><b>${this._dartCount(p, a, cur)}</b> Darts</span></div></div>`;
+        <div class="pstats"><span>Ø ${fmt(p.average)}</span><span><b>${this._dartCount(p, a, cur)}</b> Darts</span></div>
+        ${this._lastHtml(p.player)}</div>`;
     }).join("");
     const visit = a.visit || [];
     const dartsHtml = [0, 1, 2].map((i) => {
@@ -293,6 +310,12 @@ class DartsTvCard extends HTMLElement {
       <button class="btn danger" data-nav="mx3" data-act="end">Spiel beenden</button>
       <button class="btn primary" data-nav="mx4" data-act="closemenu">Zurück zum Spiel</button></div></div>`;
   }
+  _lastHtml(pl) {
+    const l = (this._last || {})[pl];
+    if (!l) return `<div class="plast empty">Letzter Zug <b>–</b></div>`;
+    return `<div class="plast${l.bust ? " lbust" : ""}">Letzter Zug <b>${l.bust ? "Bust" : l.sum}</b><span>${esc(l.darts.join(" · "))}</span></div>`;
+  }
+
   _dartCount(p, a, cur) {
     const start = Number(p.start ?? a.start), rem = Number(p.remaining), avg = Number(p.average);
     if (avg > 0 && !isNaN(start) && !isNaN(rem)) return Math.round((3 * (start - rem)) / avg);
@@ -528,6 +551,10 @@ button,.srow,input{font-family:inherit;outline:none}
 .pstats{display:flex;gap:28px;font-size:26px;color:#9AA5B3}.pstats b{color:#E8ECF1;font-size:30px}
 .pgrid.two .pstats{font-size:20px}.pgrid.two .pstats b{font-size:22px}
 .pcard.act{background:#1F2630;border-color:#F2A341}
+.plast{display:flex;align-items:baseline;gap:14px;font-size:24px;color:#9AA5B3;border-top:2px solid #262E39;padding-top:8px;margin-top:4px;white-space:nowrap;overflow:hidden}
+.plast b{font-size:34px;color:#F2A341}.plast span{font-size:22px;color:#7F8A98;overflow:hidden;text-overflow:ellipsis}
+.plast.lbust b{color:#F27474}.plast.empty b{color:#5C6673}
+.pgrid.two .plast{font-size:18px;padding-top:4px}.pgrid.two .plast b{font-size:24px}.pgrid.two .plast span{font-size:16px}
 .ptop{display:flex;justify-content:space-between;align-items:center;font-size:42px;font-weight:700}.ptop .muted{font-size:24px;font-weight:500}.ptop i{width:22px;height:22px;border-radius:50%;display:inline-block;margin-right:16px;vertical-align:middle}
 .rest{font-size:112px;font-weight:800;line-height:1;color:#B9C2CE}.pcard.act .rest{color:#fff}
 .pgrid.two .rest{font-size:72px}.pgrid.two .ptop{font-size:32px}.pgrid.two .pcard{padding:14px 22px}
