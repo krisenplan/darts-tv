@@ -9,7 +9,7 @@
 
     <application
         android:label="@string/app_name"
-        android:icon="@drawable/ic_launcher"
+        android:icon="@drawable/banner"
         android:banner="@drawable/banner"
         android:usesCleartextTraffic="true"
         android:theme="@android:style/Theme.Black.NoTitleBar.Fullscreen">
@@ -17,7 +17,7 @@
         <activity
             android:name=".MainActivity"
             android:banner="@drawable/banner"
-            android:icon="@drawable/ic_launcher"
+            android:icon="@drawable/banner"
             android:exported="true"
             android:configChanges="orientation|screenSize|keyboard|keyboardHidden|navigation"
             android:screenOrientation="landscape">
