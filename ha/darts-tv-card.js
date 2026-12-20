@@ -1,5 +1,5 @@
 // Darts TV Card – Vollbild-Darts-Seite für Home Assistant (HomeDarts), bedienbar mit der Fire-TV-Fernbedienung.
-const DTV_VERSION = "2.11.2";
+const DTV_VERSION = "2.12.0";
 const TTS_ENGINE = "tts.home_assistant_cloud";
 const DTV_W = 1920, DTV_H = 1080;
 const E = {
@@ -210,6 +210,7 @@ class DartsTvCard extends HTMLElement {
       const need = Number(a.legs_to_win) || 1, sets = Number(a.sets_to_win) || 1;
       const match = a.winner != null || (now.sum && now.sum !== prev.sum) || (sets > 1 ? Number(wp.sets) >= sets : Number(wp.legs) >= need) || (need === 1 && sets === 1);
       this._legSaidAt = Date.now();
+      this._afterWin = true;
       if (match) this._sayLater(`Herzlichen Glückwunsch${wn ? ", " + wn : ""}! Du hast das Spiel gewonnen`, 1500);
       else this._sayLater(`Glückwunsch${wn ? ", " + wn : ""}! Spiel gewonnen${a.darts ? " mit " + a.darts + " Darts" : ""}`, 1500);
       return;
@@ -222,6 +223,14 @@ class DartsTvCard extends HTMLElement {
       return;
     }
     if (now.bust && !prev.bust) { this._snd.bust(); this._visitSaid = true; this._sayLater("Überworfen"); return; }
+    // Nach einem Sieg: sind die Pfeile gezogen und das neue Spiel beginnt, "Nächstes Spiel" ansagen
+    if (prev.win && !now.win && this._afterWin) {
+      this._afterWin = false;
+      this._visitSaid = false;
+      this._snd.next();
+      this._sayRoute(a, now.player, "Nächstes Spiel. ");
+      return;
+    }
     if (now.player !== prev.player) {
       this._snd.next();
       // Aufnahme mit weniger als 3 erkannten Darts: Summe jetzt nachholen
