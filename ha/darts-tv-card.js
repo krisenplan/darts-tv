@@ -1,5 +1,5 @@
 // Darts TV Card – Vollbild-Darts-Seite für Home Assistant (HomeDarts), bedienbar mit der Fire-TV-Fernbedienung.
-const DTV_VERSION = "2.11.1";
+const DTV_VERSION = "2.11.2";
 const TTS_ENGINE = "tts.home_assistant_cloud";
 const DTV_W = 1920, DTV_H = 1080;
 const E = {
@@ -381,7 +381,9 @@ class DartsTvCard extends HTMLElement {
     if (!this._hass) return;
     const game = (this._st(E.game) || {}).state || "off";
     const running = game !== "off" && game !== "unavailable" && game !== "unknown";
-    if (!running) this._home = !!window.DartsTV;
+    const pending = this._startPending && Date.now() - this._startPending < 15000;
+    if (running) this._startPending = 0;
+    if (!running && !pending) this._home = !!window.DartsTV;
     const onBoard = running && !this._home;
     const body = onBoard ? this._board(game) : this._setupView(running);
     this.shadowRoot.innerHTML = `<style>${this._css()}</style><div class="wrap"><div class="stage">${body}${this._menu && onBoard ? this._menuView() : ""}</div></div>`;
@@ -735,6 +737,7 @@ class DartsTvCard extends HTMLElement {
       if (this._isX01(s.mode)) Object.assign(data, { in_mode: s.in, out_mode: s.out, bull_mode: s.bull, max_rounds: s.rounds });
       await this._call("homedarts", "start_game", data);
       this._home = false;
+      this._startPending = Date.now(); // bis Home Assistant das Spiel meldet, nicht zurück ins Hauptmenü springen
       this._focusId = "next";
       this._render();
     } finally { this._busy = false; }
