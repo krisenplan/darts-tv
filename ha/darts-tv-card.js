@@ -1,5 +1,5 @@
 // Darts TV Card – Vollbild-Darts-Seite für Home Assistant (HomeDarts), bedienbar mit der Fire-TV-Fernbedienung.
-const DTV_VERSION = "2.12.0";
+const DTV_VERSION = "2.13.0";
 const TTS_ENGINE = "tts.home_assistant_cloud";
 const DTV_W = 1920, DTV_H = 1080;
 const E = {
@@ -444,7 +444,7 @@ class DartsTvCard extends HTMLElement {
       ["rounds", "Runden-Limit", s.rounds ? s.rounds : "aus", x01],
       ["bot", "Bot", s.bot ? "Ø " + s.bot : "kein Bot", true],
       ["bullOff", "Ausbullen", s.bullOff ? "an" : "aus", true],
-    ].filter((r) => r[3]).map(([k, l, v]) => `<div class="srow" data-nav="s_${k}" data-adj="${k}" tabindex="0"><span>${l}</span><span class="val"><b>‹</b><em>${esc(v)}</em><b>›</b></span></div>`).join("");
+    ].filter((r) => r[3]).map(([k, l, v]) => `<div class="srow${this._editAdj === k ? " editing" : ""}" data-nav="s_${k}" data-adj="${k}" tabindex="0"><span>${l}</span><span class="val"><b>‹</b><em>${esc(v)}</em><b>›</b></span></div>`).join("");
     const mlabel = (MODES.find((m) => m[0] === s.mode) || [s.mode, s.mode])[1];
     const sum = `${mlabel}${x01 ? " · " + lbl(INOUT, s.out) + " Out" : ""} · First to ${s.legs} Legs${s.sets > 1 ? " · " + s.sets + " Sätze" : ""}`;
     return `${this._head("Neues Spiel")}
@@ -455,7 +455,7 @@ class DartsTvCard extends HTMLElement {
           ${profBtns ? `<div class="chips">${profBtns}</div>` : ""}
         </section>
         <section class="card right"><h2>Spielmodus</h2><div class="chips">${modes}</div>
-          <h2 style="margin-top:28px">Einstellungen <span class="hint">◀ ▶ ändert den Wert</span><button class="chip saytest" data-nav="saytest" data-act="saytest">🔊 Ansage testen</button>${this._hasUpdater() ? `<button class="chip saytest" data-nav="appupd" data-act="appupd">⬇ App-Update</button>` : ""}</h2>${this._sayStatus ? `<p class="hint saystat">${esc(this._sayStatus)}</p>` : ""}<div class="sgrid">${rows}</div>
+          <h2 style="margin-top:28px">Einstellungen <span class="hint">OK zum Ändern, dann ◀ ▶, nochmal OK zum Übernehmen</span><button class="chip saytest" data-nav="saytest" data-act="saytest">🔊 Ansage testen</button>${this._hasUpdater() ? `<button class="chip saytest" data-nav="appupd" data-act="appupd">⬇ App-Update</button>` : ""}</h2>${this._sayStatus ? `<p class="hint saystat">${esc(this._sayStatus)}</p>` : ""}<div class="sgrid">${rows}</div>
           ${running ? `<button class="btn resume" data-nav="resume" data-act="resume">▶ Laufendes Spiel fortsetzen</button>` : ""}
           <button class="btn start" data-nav="start" data-act="start">${esc(sum)} – ${running ? "neu starten" : "starten"}</button>
         </section>
@@ -766,18 +766,27 @@ class DartsTvCard extends HTMLElement {
     if (k === "ContextMenu" || k === "Menu" || k === "F1") { if (running) { handled(); this._menu = !this._menu; this._focusId = this._menu ? "mx4" : "next"; this._render(); } return; }
     if (k === "Escape" || k === "GoBack" || k === "BrowserBack" || k === "Backspace") {
       handled();
+      if (this._editAdj) { this._focusId = "s_" + this._editAdj; this._editAdj = null; this._render(); return; }
       if (this._menu) { this._menu = false; this._focusId = "next"; this._render(); }
       else if (running) { this._home = true; this._focusId = "resume"; this._render(); }
       return;
     }
     if (k === "Enter" || k === "Select") {
-      if (active && active.dataset && active.dataset.adj) { handled(); this._adjust(active.dataset.adj, 1); }
+      if (active && active.dataset && active.dataset.adj) {
+        handled();
+        const key = active.dataset.adj;
+        this._editAdj = this._editAdj === key ? null : key;
+        this._focusId = "s_" + key;
+        this._render();
+      }
       return; // Buttons lösen selbst per Enter aus
     }
     const dirs = { ArrowUp: [0, -1], ArrowDown: [0, 1], ArrowLeft: [-1, 0], ArrowRight: [1, 0] };
     if (!dirs[k]) return;
     handled();
-    if (active && active.dataset && active.dataset.adj && (k === "ArrowLeft" || k === "ArrowRight")) { this._adjust(active.dataset.adj, k === "ArrowLeft" ? -1 : 1); return; }
+    // Werte nur im Bearbeiten-Modus ändern (OK auf das Feld); sonst bewegen die Pfeile nur zwischen den Feldern
+    if (this._editAdj && active && active.dataset && active.dataset.adj === this._editAdj && (k === "ArrowLeft" || k === "ArrowRight")) { this._adjust(this._editAdj, k === "ArrowLeft" ? -1 : 1); return; }
+    if (this._editAdj) { this._editAdj = null; this._render(); }
     this._move(dirs[k]);
   }
   _move([dx, dy]) {
@@ -842,7 +851,8 @@ button,.srow,input{font-family:inherit;outline:none}
 .chip.on{background:#F2A341;border-color:#F2A341;color:#11151B}
 .sgrid{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-bottom:24px}
 .srow{display:flex;justify-content:space-between;align-items:center;background:#1D232C;border-radius:16px;padding:0 22px;height:72px;font-size:23px;color:#C9D1DB}
-.val{display:flex;align-items:center;gap:16px}.val b{color:#7F8A98;font-size:28px}.val em{font-style:normal;font-weight:700;color:#E8ECF1;min-width:120px;text-align:center}
+.val{display:flex;align-items:center;gap:16px}.val b{color:#4A5361;font-size:28px}
+.srow.editing{background:#2A2216;box-shadow:0 0 0 5px #F2A341,0 0 28px rgba(242,163,65,.55)}.srow.editing .val b{color:#F2A341}.srow.editing .val em{color:#F2A341}.val em{font-style:normal;font-weight:700;color:#E8ECF1;min-width:120px;text-align:center}
 .pgrid{display:grid;gap:20px}
 .pcard{background:#171C23;border:3px solid #242B35;border-radius:26px;padding:20px 26px;display:flex;flex-direction:column;gap:6px}
 .pstats{display:flex;gap:28px;font-size:26px;color:#9AA5B3}.pstats b{color:#E8ECF1;font-size:30px}
